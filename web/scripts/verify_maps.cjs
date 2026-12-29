@@ -1,6 +1,6 @@
 // Browser check of maps for papers, against a running Anora server serving a THROWAWAY COPY of a
-// Pakistan (OCHA) project: it imports a dataset into it. Never point it at projects/pak-ocha itself.
-// Not part of the build.
+// project: it imports a dataset into it. VERIFY_FIXTURE names the project's fixture (web/scripts/fixture.cjs; by default
+// a copy of Pakistan (OCHA), fixtures/pak-ocha.json). Never point it at projects/pak-ocha itself. Not part of the build.
 //
 //   node web/scripts/verify_maps.cjs <server url> <screenshot folder> [label]
 //
@@ -8,7 +8,7 @@
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_maps.cjs http://127.0.0.1:8791/ /tmp/shots
 // The browser uses the real GPU (tools/perf/gpu_args.cjs), as verify.cjs does.
 //
-// Imports fixtures/test_map_values.csv once through the server's API (made-up values: test_a with
+// Imports the fixture's map values (fixtures/test_map_values.csv for Pakistan) once through the server's API (made-up values: test_a with
 // the codebook direction "higher is better", test_b "lower is better", test_c none) at the district
 // level. Then at 1400x900 and 390x844 (a touch screen), light and dark: draws compare two from the
 // data picker and checks its 9 classes against tertiles computed here from /api/layers (counts,
@@ -20,23 +20,37 @@
 // wide, a pHYs of 300 dpi, not blank, the key's nine colours below the map); on the desktop in
 // light, an SVG and a PDF too (the key, the projection and the source line in them). No console
 // error, no sideways scroll. Exits 1 on any failure.
-const { chromium } = require("playwright");
+const launch = require("./launch.cjs");
+const token = require("./token.cjs");
+//
+// With "offline" as a fourth argument it checks the basemap instead (PLAN_1_0 0.3 BASEMAP, decision
+// 11), on any project (it imports nothing), in light and dark, with every host but 127.0.0.1 refused:
+// the default map is the bundled Natural Earth, credited in the footer (the attribution strip), and
+// asks no other host; "None" in Settings draws the plain map (a faint graticule, the coast in heavier
+// ink, "Basemap: none" in the footer); OpenFreeMap chosen but unreachable keeps the bundled basemap
+// and says so in the footer; once its host answers (a stand-in style), choosing it again fetches it;
+// with the bundled files missing the map is the plain one, "Basemap: none". Never a basemap pill. The page's
+// Content-Security-Policy follows the choice (PLAN_1_0 0.3 LEDGER): no host but 127.0.0.1 in connect-src until
+// OpenFreeMap is chosen, which reloads the page once with tiles.openfreemap.org allowed; Natural Earth chosen again
+// takes it out of the next page's policy.
 const fs = require("fs");
 const path = require("path");
 
-const [url, outDir, label = "maps"] = process.argv.slice(2);
+const [url, outDir, label = "maps", mode = ""] = process.argv.slice(2);
 if (!url || !outDir) {
-  console.error("usage: node verify_maps.cjs <server url> <screenshot folder> [label]");
+  console.error("usage: node verify_maps.cjs <server url> <screenshot folder> [label] [offline]");
   process.exit(2);
 }
 fs.mkdirSync(outDir, { recursive: true });
 
-const FIXTURE = path.join(__dirname, "fixtures", "test_map_values.csv");
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
+const FIXTURE = FX.map_values;
 const KEY = "t_maps";
-const LEVEL = 2;
+const LEVEL = FX.level;
 const A = "test_a", B = "test_b", C = "test_c";
 const GOOD = { [A]: true, [B]: false };
-const UNIT = { name: "Kotli" };
+const UNIT = { name: FX.map_unit };
 const BASEMAP_HOST = "tiles.openfreemap.org";
 const SIZES = [{ name: "desktop", width: 1400, height: 900 }, { name: "phone", width: 390, height: 844 }];
 const THEMES = ["light", "dark"];
@@ -140,14 +154,14 @@ const fmt = (v) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).
 async function ensureDataset() {
   const text = fs.readFileSync(FIXTURE, "utf8"), key = KEY, level = LEVEL;
   const at = (p) => new URL(p, url).href;
-  const H = { "X-Anora": "1" };
+  const H = { ...(await token(url)) };
   {
     const have = await (await fetch(at("/api/datasets"))).json();
     if (have.some((d) => d.key === key && d.layer)) return "already imported";
-    const up = await (await fetch(at("/api/datasets?filename=test_map_values.csv"), { method: "POST", headers: H, body: text })).json();
+    const up = await (await fetch(at(`/api/datasets?filename=${encodeURIComponent(path.basename(FIXTURE))}`), { method: "POST", headers: H, body: text })).json();
     const match = await fetch(at(`/api/datasets/${key}/match`), {
       method: "POST", headers: { ...H, "Content-Type": "application/json" },
-      body: JSON.stringify({ sha256: up.sha256, filename: up.filename, level, key_column: "district", by: "name",
+      body: JSON.stringify({ sha256: up.sha256, filename: up.filename, level, key_column: FX.key_column, by: "name",
         columns: [{ name: "test_a", direction: "higher is better" }, { name: "test_b", direction: "lower is better" }, { name: "test_c" }] }),
     }).then((r) => r.json());
     if (match.unresolved) return `match left ${match.unresolved} keys unresolved`;
@@ -231,7 +245,7 @@ async function runOne(browser, size, theme) {
     ...(phone ? { hasTouch: true, isMobile: true } : {}),
     acceptDownloads: true,
   });
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(url).origin });
+  await context.grantPermissions(launch.clipboard, { origin: new URL(url).origin });   // the engine's (launch.cjs)
   const page = await context.newPage();
   const errors = [];
   const watch = (p) => {
@@ -254,7 +268,9 @@ async function runOne(browser, size, theme) {
     const imported = await ensureDataset();
     if (!/imported/.test(imported)) return fail(ctx, `the fixture: ${imported}`);
     ok(`fixture: ${imported}`);
-    await page.goto(url, { waitUntil: "domcontentloaded" });
+    // At the fixture's level: compare two offers the columns of the level shown, and a project with columns at its
+    // first level (the sample's) opens there.
+    await page.goto(`${url}#level=${LEVEL}`, { waitUntil: "domcontentloaded" });
     await idle(page, ctx);
     const layer = (c) => page.evaluate(async ([k, c, l]) => (await fetch(`/api/layers/${k}/${c}?level=${l}`)).json(), [KEY, c, LEVEL]);
     const va = await layer(A), vb = await layer(B);
@@ -288,7 +304,7 @@ async function runOne(browser, size, theme) {
     };
     await checkCompare(page, "compare two");
     const hash = await page.evaluate(() => location.hash);
-    if (!hash.includes(`mode=compare&cols=${KEY}:${A},${KEY}:${B}`) || !/level=2/.test(hash)) fail(ctx, `the address does not keep compare two: ${hash}`);
+    if (!hash.includes(`mode=compare&cols=${KEY}:${A},${KEY}:${B}`) || !new RegExp(`(^#|&)level=${LEVEL}(&|$)`).test(hash)) fail(ctx, `the address does not keep compare two: ${hash}`);
     else ok(`the address keeps it: ${hash}`);
     const legendText = (await page.locator(".legend-multi").innerText()).replace(/\s+/g, " ");
     if (!legendText.includes("Tertiles") || !legendText.includes("test_map_values.csv") || !legendText.includes("No data")) fail(ctx, `compare key "${legendText}"`);
@@ -299,7 +315,7 @@ async function runOne(browser, size, theme) {
     await page.waitForFunction((n) => document.querySelector(".dock-right .card h2")?.textContent === n, UNIT.name, { timeout: 30000 });
     await page.waitForSelector(".dock-right .data-value", { timeout: 10000 });
     const card = (await page.locator(".dock-right .data-value").innerText()).replace(/\s+/g, " ");
-    const id = await page.evaluate((n) => fetch("/api/levels/2/units").then((r) => r.json()).then((rs) => rs.find((r) => r.name === n)?.unit_id), UNIT.name);
+    const id = await page.evaluate(([n, l]) => fetch(`/api/levels/${l}/units`).then((r) => r.json()).then((rs) => rs.find((r) => r.name === n)?.unit_id), [UNIT.name, LEVEL]);
     const [ta, tb] = want.cls[id] ?? [];
     const words = ["low", "middle", "high"];
     const wantCard = [`${A} ${fmt(va[id])}, ${words[ta]} third`, `${B} ${fmt(vb[id])}, ${words[tb]} third`];
@@ -352,6 +368,13 @@ async function runOne(browser, size, theme) {
     // --- composite -----------------------------------------------------------------------------
     await pick.selectOption(`${MODE}composite`);
     await page.waitForSelector(".legend-multi .multi-parts", { timeout: 30000 });
+    // A and B alone: a project may hold other columns with a direction at the level (the sample's welfare), which
+    // the composite takes in by default.
+    for (const part of await page.locator(".legend-multi .multi-part").all()) {
+      const box = part.locator("input");
+      const t = (await part.textContent()).trim();
+      if (!t.startsWith(A) && !t.startsWith(B) && (await box.isChecked()) && (await box.isEnabled())) await act(box);
+    }
     await idle(page, ctx);
     const comp = expectComposite([{ vals: va, good: GOOD[A] }, { vals: vb, good: GOOD[B] }]);
     const st = await state();
@@ -408,9 +431,15 @@ async function runOne(browser, size, theme) {
 
     // --- the figure ----------------------------------------------------------------------------
     await pick.selectOption(`${MODE}compare`);
+    await page.waitForSelector(".legend-multi .biv-grid", { timeout: 30000 });
+    await axes.nth(0).selectOption(`${KEY}\u0000${A}`);     // compare two's first two columns may be another's
+    await axes.nth(1).selectOption(`${KEY}\u0000${B}`);
     await idle(page, ctx);
-    // The whole country in view; an address without the map's fields keeps compare two drawn.
-    await page.evaluate(() => { location.hash = "level=2&at=69.36,30.62&z=4.3"; });
+    // The whole study area in view (the figure is drawn from the view's bounds); an address without the map's fields
+    // keeps compare two drawn.
+    const whole = await studyView(page);
+    await page.evaluate((h) => { location.hash = h; }, whole);
+    console.log(`  (the figure's view: ${whole})`);
     await idle(page, ctx);
     if ((await state())?.palette !== "biv") fail(ctx, "a link without the map's fields dropped compare two");
     const save = async (format) => {
@@ -436,14 +465,14 @@ async function runOne(browser, size, theme) {
     if (!phone && theme === "light") {
       const svg = fs.readFileSync(await save("svg"), "utf8");
       const paths = (svg.match(/<path /g) ?? []).length;
-      const need = ["Web Mercator", "Boundaries:", "test_map_values.csv", A, B, "Tertiles"];
-      if (!svg.startsWith("<?xml") || paths < 100 || need.some((t) => !svg.includes(t))) fail(ctx, `SVG: ${paths} paths; lacks ${JSON.stringify(need.filter((t) => !svg.includes(t)))}`);
+      const need = ["Web Mercator", "Boundaries:", path.basename(FIXTURE), A, B, "Tertiles"];
+      if (!svg.startsWith("<?xml") || paths < FX.figure_min || need.some((t) => !svg.includes(t))) fail(ctx, `SVG: ${paths} paths; lacks ${JSON.stringify(need.filter((t) => !svg.includes(t)))}`);
       else ok(`SVG: ${paths} paths, the key, the projection and the source line`);
       const pdf = fs.readFileSync(await save("pdf")).toString("latin1");
-      const pneed = ["%PDF-1.4", "/Helvetica", "Web Mercator", "Boundaries:", "test_map_values.csv", "%%EOF"];
+      const pneed = ["%PDF-1.4", "/Helvetica", "Web Mercator", "Boundaries:", path.basename(FIXTURE), "%%EOF"];
       // Closed rings (" h"): the units' outlines and fills, the key's swatches.
       const rings = (pdf.match(/ h\n/g) ?? []).length;
-      if (pneed.some((t) => !pdf.includes(t)) || rings < 100) fail(ctx, `PDF: ${rings} closed rings; lacks ${JSON.stringify(pneed.filter((t) => !pdf.includes(t)))}`);
+      if (pneed.some((t) => !pdf.includes(t)) || rings < FX.figure_min) fail(ctx, `PDF: ${rings} closed rings; lacks ${JSON.stringify(pneed.filter((t) => !pdf.includes(t)))}`);
       else ok(`PDF: ${(pdf.length / 1024).toFixed(0)} KB, ${rings} closed rings, the key, the projection and the source line`);
     }
   } finally {
@@ -453,10 +482,171 @@ async function runOne(browser, size, theme) {
   }
 }
 
-(async () => {
-  const browser = await chromium.launch({ args: require("../../tools/perf/gpu_args.cjs") });
+/** The address that puts the fixture's whole level in the map's view: the centre and the zoom that fit the level's
+ * outline (its geometry's bounds, Web Mercator, 512-px tiles) into the map's canvas with a tenth to spare. */
+async function studyView(page) {
+  return page.evaluate(async (level) => {
+    const g = await (await fetch(`/api/levels/${level}/geometry`)).json();
+    let [w, s, e, n] = [180, 90, -180, -90];
+    const walk = (c) => {
+      if (typeof c[0] === "number") { w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); } else c.forEach(walk);
+    };
+    for (const f of g.features) if (f.geometry) walk(f.geometry.coordinates);
+    const y = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));     // Mercator, radians
+    const lat = (v) => (Math.atan(Math.exp(v)) * 360) / Math.PI - 90;
+    const box = document.querySelector(".maplibregl-canvas").getBoundingClientRect();
+    const zx = Math.log2((box.width * 360) / (512 * (e - w) * 1.1));
+    const zy = Math.log2((box.height * 2 * Math.PI) / (512 * (y(n) - y(s)) * 1.1));
+    const z = Math.min(zx, zy);
+    return `level=${level}&at=${((w + e) / 2).toFixed(4)},${lat((y(s) + y(n)) / 2).toFixed(4)}&z=${(Math.floor(z * 100) / 100).toFixed(2)}`;
+  }, LEVEL);
+}
+
+// --- offline: the basemap (PLAN_1_0 0.3 BASEMAP) ---------------------------------------------------
+
+/** A stand-in for OpenFreeMap's style, served in place of its host once it "answers". */
+const STAND_IN_STYLE = {
+  version: 8,
+  sources: { openmaptiles: { type: "geojson", attribution: "OpenFreeMap © OpenMapTiles Data from OpenStreetMap",
+    data: { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[[-180, -80], [180, -80], [180, 80], [-180, 80], [-180, -80]]] } } } },
+  layers: [{ id: "background", type: "background", paint: { "background-color": "#ffffff" } },
+    { id: "water", type: "fill", source: "openmaptiles", paint: { "fill-color": "#0000ff" } }],
+};
+
+async function offlineOne(browser, theme) {
+  const ctx = `offline-${theme}`;
+  console.log(`\n${ctx}`);
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: theme, deviceScaleFactor: 1 });
+  const elsewhere = [];
+  const errors = [];
+  let hostAnswers = false;
+  let missingFiles = false;
+  context.on("request", (r) => {
+    const u = new URL(r.url());
+    if (/^(https?|wss?):$/.test(u.protocol) && u.hostname !== "127.0.0.1") elsewhere.push(r.url());
+  });
+  // No network: every host but 127.0.0.1 is refused; OpenFreeMap's answers with a stand-in only once allowed.
+  await context.route((u) => u.hostname !== "127.0.0.1" && /^https?:$/.test(u.protocol), (route) => (
+    hostAnswers && new URL(route.request().url()).hostname === BASEMAP_HOST ? route.fulfill({ json: STAND_IN_STYLE }) : route.abort("internetdisconnected")));
+  await context.route((u) => u.hostname === "127.0.0.1" && u.pathname.includes("/basemap/"), (route) => (
+    missingFiles ? route.fulfill({ status: 404, body: "not here" }) : route.continue()));
+  const page = await context.newPage();
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const t = m.text();
+    if (/internetdisconnected|ERR_INTERNET_DISCONNECTED|Failed to fetch|404/.test(t) || t.includes(BASEMAP_HOST)) return;
+    errors.push(t);
+  });
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  const read = () => page.evaluate(() => {
+    const st = window.__anoraMapDebug?.state();
+    return {
+      status: document.documentElement.dataset.basemap ?? null,
+      kind: st?.basemap?.kind ?? null,
+      footer: document.querySelector(".maplibregl-ctrl-attrib-inner")?.textContent ?? null,
+      pills: [...document.querySelectorAll(".pill")].map((e) => e.textContent).filter((t) => /basemap|openfreemap/i.test(t)),
+      plain: st?.plainPaint ?? null,
+      line: getComputedStyle(document.documentElement).getPropertyValue("--map-line").trim(),
+    };
+  });
+  /** Waits until the basemap is `kind` with status `status`, then checks the footer and that no pill speaks of it. */
+  const expect = async (when, kind, status, footer) => {
+    const got = await page.waitForFunction(([k, s]) => {
+      const st = window.__anoraMapDebug?.state();
+      return st?.basemap?.kind === k && document.documentElement.dataset.basemap === s;
+    }, [kind, status], { timeout: 20000 }).then(() => true, () => false);
+    await page.waitForTimeout(300);
+    const r = await read();
+    if (!got) fail(ctx, `${when}: the basemap is ${r.kind}, ${r.status}; want ${kind}, ${status}`);
+    else ok(`${when}: the basemap is ${kind}, ${status}`);
+    if (!(r.footer ?? "").includes(footer)) fail(ctx, `${when}: the footer should read "${footer}"; it reads ${JSON.stringify(r.footer)}`);
+    else ok(`${when}: the footer reads ${JSON.stringify(r.footer)}`);
+    if (r.pills.length) fail(ctx, `${when}: a basemap pill: ${JSON.stringify(r.pills)}`);
+    else ok(`${when}: no basemap pill`);
+    return r;
+  };
+  const choose = async (words) => {
+    if (!(await page.getByRole("radio", { name: words }).count())) await page.locator(".rail button, .rail a", { hasText: "Settings" }).first().click();
+    await page.getByRole("radio", { name: words }).check();
+  };
+  /** The plain map: a faint graticule and the coast in heavier ink, both in --map-line; with the
+   * bundled files missing, no coast drawn and none credited. */
+  const plainDesigned = (when, r) => {
+    const g = r.plain?.["anora-graticule"], c = r.plain?.["anora-coast"];
+    if (!g || (!missingFiles && !c)) return fail(ctx, `${when}: the plain map lacks its graticule or coast: ${JSON.stringify(r.plain)}`);
+    if (missingFiles && (c || /Natural Earth/.test(r.footer ?? ""))) return fail(ctx, `${when}: a coast drawn or credited from files that could not be read`);
+    if (g.color !== r.line || g.opacity > 0.25 || (c && (c.color !== r.line || !(c.width > g.width) || !(c.opacity > g.opacity)))) {
+      return fail(ctx, `${when}: the graticule should be faint and the coast heavier, both in --map-line (${r.line}): ${JSON.stringify(r.plain)}`);
+    }
+    ok(`${when}: a faint graticule (${g.width} px at ${g.opacity})${c ? ` and the coast in heavier ink (${c.width} px at ${c.opacity})` : ", no coast to draw"}`);
+  };
+
   try {
-    contexts: for (const size of SIZES) {
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await idle(page, ctx);
+    await expect("on load", "bundled", "loaded", "Natural Earth");
+    if (elsewhere.length) fail(ctx, `on load the page asked other hosts: ${JSON.stringify(elsewhere.slice(0, 5))}`);
+    else ok("on load the page asked no host but 127.0.0.1");
+    await shot(page, ctx, "bundled");
+
+    await choose(/^None/);
+    plainDesigned("None chosen", await expect("None chosen", "plain", "loaded", "Basemap: none"));
+    await shot(page, ctx, "plain");
+    if (elsewhere.length) fail(ctx, `before OpenFreeMap was chosen the page asked other hosts: ${JSON.stringify(elsewhere.slice(0, 5))}`);
+    else ok("before OpenFreeMap was chosen the page asked no host but 127.0.0.1");
+
+    const policy = async () => (await page.request.get(url)).headers()["content-security-policy"] ?? "";
+    const allows = (p) => / connect-src [^;]*https:\/\/tiles\.openfreemap\.org/.test(` ${p}`) && /img-src [^;]*https:\/\/tiles\.openfreemap\.org/.test(p);
+    if (!(await policy()).includes("connect-src 'self';") || allows(await policy())) fail(ctx, `before OpenFreeMap was chosen the policy allows another host: ${await policy()}`);
+    else ok("before OpenFreeMap was chosen the policy's connect-src is 'self' alone");
+    const reloaded = page.waitForEvent("load", { timeout: 15000 }).then(() => true, () => false);
+    await choose(/^OpenFreeMap/);
+    if (!(await reloaded)) fail(ctx, "choosing OpenFreeMap did not reload the page, so its policy cannot allow the host");
+    else ok("choosing OpenFreeMap reloaded the page once");
+    await idle(page, ctx);
+    if (!allows(await policy())) fail(ctx, `OpenFreeMap chosen, but the policy does not allow its host: ${await policy()}`);
+    else ok("OpenFreeMap chosen: the policy allows tiles.openfreemap.org in connect-src and img-src");
+    await expect("OpenFreeMap chosen, its host refused", "bundled", "fallback", "OpenFreeMap could not be reached");
+    const other = elsewhere.filter((u) => new URL(u).hostname !== BASEMAP_HOST);
+    if (other.length) fail(ctx, `hosts other than the chosen ${BASEMAP_HOST}: ${JSON.stringify(other.slice(0, 5))}`);
+    else ok(`OpenFreeMap chosen: only ${BASEMAP_HOST} was asked`);
+
+    // Its host answers now: choosing it again must ask again (not keep the failure).
+    hostAnswers = true;
+    await choose(/^Natural Earth/);
+    await expect("Natural Earth chosen again", "bundled", "loaded", "Natural Earth");
+    const before = elsewhere.length;
+    await choose(/^OpenFreeMap/);
+    await expect("OpenFreeMap chosen again, its host answering", "style", "loaded", "OpenFreeMap");
+    if (elsewhere.length === before) fail(ctx, "choosing OpenFreeMap again did not ask its host again");
+    else ok(`choosing OpenFreeMap again asked its host again (${elsewhere.length - before} request(s))`);
+
+    // The bundled files missing: the plain map, not a pill.
+    hostAnswers = false;
+    missingFiles = true;
+    await choose(/^Natural Earth/);
+    await page.waitForTimeout(500);              // the choice reaches the server before the page is asked again
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await idle(page, ctx);
+    if (allows(await policy()) || !(await policy()).includes("connect-src 'self';")) fail(ctx, `Natural Earth chosen again, but the policy still allows another host: ${await policy()}`);
+    else ok("Natural Earth chosen again: the next page's policy allows no host but 127.0.0.1");
+    plainDesigned("the bundled files missing", await expect("the bundled files missing", "plain", "unavailable", "Basemap: none"));
+  } finally {
+    if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);
+    else ok("no console errors");
+    await context.close();
+  }
+}
+
+(async () => {
+  const browser = await launch({ gpu: true });
+  try {
+    if (mode === "offline") {
+      for (const theme of THEMES) {
+        await within(offlineOne(browser, theme), CONTEXT_LIMIT_MS, () => `offline-${theme}, last step: ${lastStep}`).catch((e) => fail(`offline-${theme}`, e.message.split("\n")[0]));
+      }
+    }
+    contexts: for (const size of mode === "offline" ? [] : SIZES) {
       for (const theme of THEMES) {
         const ctx = `${size.name}-${theme}`;
         try {

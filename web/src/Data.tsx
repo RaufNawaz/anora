@@ -6,19 +6,31 @@
 // The owner's rules (docs/PLAN_PHASE_2_3.md, slice 1): every fuzzy match is confirmed one by one,
 // never in bulk (one keystroke may confirm the focused row); unmatched and ambiguous rows are
 // always shown and can be left out on purpose or confirmed to a chosen unit; a dataset with
-// unresolved keys writes no layer; nothing here says what the values mean.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
-import { Download, Sigma, Upload } from "lucide-react";
+// unresolved keys writes no layer; nothing here says what the values mean. A parent value the file
+// spells differently is mapped with one keystroke per value, its rows listed first (ParentMap.tsx,
+// decision 18). Every kind of file comes in through one drop zone (DropZone.tsx: here and on the map) and goes
+// to its importer: a table to matching or to points, a raster, polygons and lines to their steps (AddSteps.tsx,
+// Lines.tsx). Each dataset's card shows its health (Health.tsx) and its codebook, edited there (Codebook.tsx).
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type Ref } from "react";
+import { Download, Sigma } from "lucide-react";
+import { NO_POINTS, PointsFields, pointsBody, pointsMissing, PolygonsStep, RasterStep, type PointsChoice } from "./AddSteps";
 import { BrowseTable } from "./Browse";
 import { codeApi, type CodeState } from "./codeApi";
 import { BoundaryYears, type KindsMap } from "./Crosswalk";
 import { LinesStep } from "./Lines";
+import { ParentMap } from "./ParentMap";
+import { Discarded, Removal, useUsage } from "./Remove";
+import { CodebookEditor } from "./Codebook";
+import { HealthLine, useHealth } from "./Health";
+import { StudyHome } from "./StudyHome";
 import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, type LevelInfo, type MatchRequest, type MatchRow, type MatchTable, type Preview, type UnitRow } from "./api";
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
+import { FileDrop, formatName, ReadAgain, READINGS, refusal, tooLarge, type FilePreview, type Reading } from "./DropZone";
 import { toast } from "./Toasts";
 import { classify, classNote, CLASS_METHODS, placeName, type ClassMethod, type Classes } from "./classes";
+import { setSettings, useSettings } from "./settingsStore";
 import "./data.css";
 
 /** How many units the "another unit" search lists when the text fits several. */
@@ -35,6 +47,11 @@ export function figure(v: number): string {
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+/** A message as a sentence: capitalised, unless it starts with a file's name ("pop.csv is not UTF-8"). */
+function sentence(text: string): string {
+  return /^\S+\.\w+\b/.test(text) ? text : capitalise(text);
 }
 
 // --- the classes (classes.ts) --------------------------------------------------------------------
@@ -57,42 +74,42 @@ export function columnTitle(c: Codebook | undefined, name: string): string {
 
 // --- the column on the map ----------------------------------------------------------------------
 
-/** The dataset column on the map, remembered across reloads (guarded: storage can throw). */
-const LAYER_KEY = "anora.layer";
+/** The dataset column on the map, kept in the project (build/view.json through GET and PUT /api/view, so each project
+ * reopens on its own column on any port and under the launcher: SPEC_SETTINGS Call 7). The browser's old key, one per
+ * origin, is moved once into the first project opened that has its column, then removed (guarded: storage can throw). */
+const OLD_LAYER_KEY = "anora.layer";
 export type Shown = { key: string; column: string };
 
-function storedLayer(): Shown | null {
+function oldLayer(): Shown | null {
   try {
-    const v = JSON.parse(window.localStorage.getItem(LAYER_KEY) ?? "null") as Shown | null;
+    const v = JSON.parse(window.localStorage.getItem(OLD_LAYER_KEY) ?? "null") as Shown | null;
     return v && typeof v.key === "string" && typeof v.column === "string" ? v : null;
   } catch {
     return null;
   }
 }
 
-/** How the map's classes are cut, remembered across reloads (guarded: storage can throw). */
-const METHOD_KEY = "anora.classes";
-function storedMethod(): ClassMethod {
-  try {
-    const v = window.localStorage.getItem(METHOD_KEY);
-    return CLASS_METHODS.some((m) => m.value === v) ? v as ClassMethod : "quantile";
-  } catch {
-    return "quantile";
-  }
+function storeLayer(v: Shown | null) {
+  api.setView(v).catch(() => { /* not kept (a read-only project or page); the choice still applies to this page */ });
 }
 
-function storeLayer(v: Shown | null) {
-  try {
-    if (v) window.localStorage.setItem(LAYER_KEY, JSON.stringify(v));
-    else window.localStorage.removeItem(LAYER_KEY);
-  } catch {
-    /* not remembered; the choice still applies to this page */
-  }
+/** Whether the plan's outcome blinding withholds this column (the server's rule, server/plan_routes.py: the column's
+ * name is a blinded variable, or the column is "value", its dataset's one variable, and the dataset's key is), and
+ * the sentence said in place of its values, so the map never asks for what the server would refuse. */
+export function blindedColumn(blinded: string[], col: Shown): string | null {
+  const hit = blindedName(blinded, col);
+  return hit === null ? null : `${hit} is a planned outcome, blinded until the plan is sealed`;
+}
+
+/** The blinded variable a column is (blindedColumn's rule), or null. */
+export function blindedName(blinded: string[], col: Shown): string | null {
+  return blinded.includes(col.column) ? col.column : col.column === "value" && blinded.includes(col.key) ? col.key : null;
 }
 
 /** The project's datasets (listed once `ready`), the column chosen for the map, its values at its
- * dataset's level and their classes. A choice whose dataset has no layer (any more) is dropped. */
-export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLevel: number | null = null) {
+ * dataset's level and their classes. A choice whose dataset has no layer (any more) is dropped. `blinded`: the
+ * variables the plan blinds (null until known: no values are asked for before). */
+export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLevel: number | null = null, blinded: string[] | null = []) {
   const [listed, setDatasets] = useState<ListedDataset[] | null>(null);
   // A layer measured at every level (lines, points, rasters) is drawn at the map's level (the
   // last numbered one over the hexagons); a bridged one at its crosswalk's.
@@ -102,8 +119,10 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   const datasets: Dataset[] | null = useMemo(() => listed?.map((d) => (d.level !== null ? d as Dataset
     : { ...d, level: typeof d.options?.level === "number" ? d.options.level : everyLevel })) ?? null, [listed, everyLevel]);
   const [datasetsError, setDatasetsError] = useState<string | null>(null);
-  // A link that names the column (or none) wins over the one remembered.
-  const [shown, setShown] = useState<Shown | null>(() => (fromAddress !== undefined ? fromAddress : storedLayer()));
+  // A link that names the column (or none) wins over the one the project keeps, and so does a choice made before it
+  // answers.
+  const [shown, setShown] = useState<Shown | null>(() => (fromAddress !== undefined ? fromAddress : null));
+  const chosen = useRef(fromAddress !== undefined);
   const [layer, setLayer] = useState<(Shown & { values: Record<string, number | null> }) | null>(null);
   const [layerError, setLayerError] = useState<string | null>(null);
 
@@ -114,17 +133,40 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   useEffect(() => {
     if (ready) load();
   }, [ready, load]);
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    api.view().then(async (v) => {
+      let kept = v.layer;
+      const old = oldLayer();
+      if (!v.stored && old) {      // the browser's old key, once per project: moved where the project has its column
+        const moved = await api.setView(old).catch(() => null);
+        if (moved?.layer) {
+          kept = moved.layer;
+          try { window.localStorage.removeItem(OLD_LAYER_KEY); } catch { /* */ }
+        }
+      }
+      if (!cancelled && !chosen.current && kept) setShown(kept);
+    }).catch(() => { /* none kept: none drawn */ });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready]);
 
   const dataset = shown ? datasets?.find((d) => d.key === shown.key && d.layer && d.columns.some((c) => c.name === shown.column)) ?? null : null;
+  const blindKey = blinded?.join("\u0001") ?? null;
   useEffect(() => {
-    if (!shown || !datasets) return;
+    if (!shown || !datasets || blinded === null) return;
     if (!dataset) {
-      setShown(null);
-      storeLayer(null);
+      setShown(null);              // the server drops a column the project no longer has when it reads build/view.json
       return;
     }
     let cancelled = false;
-    setLayerError(null);
+    setLayerError(blindedColumn(blinded, shown));
+    if (blindedColumn(blinded, shown)) {
+      setLayer(null);              // values read before the plan blinded the column are not drawn either
+      return;
+    }
     api.layer(shown.key, shown.column, dataset.level).then((values) => {
       if (!cancelled) setLayer({ ...shown, values });
     }).catch((e) => {
@@ -133,14 +175,15 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
     return () => {
       cancelled = true;
     };
-  }, [shown, datasets, dataset]);
+    // `blindKey` stands for `blinded`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, datasets, dataset, blindKey]);
 
   const values = shown && layer && layer.key === shown.key && layer.column === shown.column ? layer.values : null;
-  const [method, setMethodState] = useState<ClassMethod>(storedMethod);
-  const setMethod = useCallback((m: ClassMethod) => {
-    setMethodState(m);
-    try { window.localStorage.setItem(METHOD_KEY, m); } catch { /* this page only */ }
-  }, []);
+  // How the map's classes are cut: a setting (settingsStore.ts), kept for every project; the column drawn is the
+  // project's own (build/view.json, above).
+  const method = useSettings().classes;
+  const setMethod = useCallback((m: ClassMethod) => setSettings({ classes: m }), []);
   const classes = useMemo(() => (values ? classify(values, method) : null), [values, method]);
   const choropleth: Choropleth | null = useMemo(() => (classes && dataset
     ? { level: dataset.level, steps: classes.steps, units: classes.units, noData: classes.noData, palette: classes.palette }
@@ -150,6 +193,7 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   function choose(key: string | null, column = ""): Dataset | null {
     const d = datasets?.find((x) => x.key === key) ?? null;
     const next = key && d ? { key, column } : null;
+    chosen.current = true;
     setShown(next);
     storeLayer(next);
     return d;
@@ -158,6 +202,8 @@ export function useDataLayer(ready: boolean, fromAddress?: Shown | null, mapLeve
   return {
     datasets, datasetsError, load, choose, choropleth, method, setMethod,
     layerError: shown ? layerError : null,
+    /** The blinded variable the one column drawn is, while the plan is not sealed: no retry can draw it. */
+    layerBlinded: shown && blinded ? blindedName(blinded, shown) : null,
     /** What is drawn: the choice, its dataset, and (once they arrive) its values and classes. */
     drawn: shown && dataset ? { shown, dataset, values, classes } : null,
   };
@@ -180,7 +226,7 @@ export function DataPicker(props: {
   modes?: { compare: string | null; composite: string | null };
   onMode?: (m: "compare" | "composite") => void;
 }) {
-  const sets = props.datasets?.filter((d) => d.layer) ?? [];
+  const sets = props.datasets?.filter((d) => d.layer && !d.retired) ?? [];
   if (!sets.length) return null;
   return (
     <label className="data-pick">
@@ -283,8 +329,13 @@ export function DataValue(props: { dataset: Dataset; column: string; value: numb
 // --- the sheet -----------------------------------------------------------------------------------
 
 type Step =
+  /** The Study home (StudyHome.tsx): where Data opens once a dataset exists. */
+  | { kind: "home" }
   | { kind: "start" }
-  | { kind: "preview"; preview: Preview }
+  /** file: kept to read another of its sheets. */
+  | { kind: "preview"; preview: FilePreview; file: File }
+  | { kind: "raster"; preview: FilePreview }
+  | { kind: "polygons"; preview: FilePreview; file?: File }
   | { kind: "lines"; preview: Preview }
   | { kind: "boundary"; preview: Preview | null }
   /** units: the old units of a crosswalk, for a bridged table (else the level's units). */
@@ -292,21 +343,24 @@ type Step =
   | { kind: "imported"; key: string; table: MatchTable }
   /** dataset null: every variable at the level (Browse all variables). */
   | { kind: "browse"; dataset: string | null; level: number | null }
-  /** Choose a file to add (the drop). */
-  | { kind: "add" };
+  /** Choose a file to add (the drop); retry: a CSV whose preview failed, to read in a reading chosen. */
+  | { kind: "add"; retry?: File };
 
-/** The data sheet's tabs: the datasets (and Browse), adding a file, boundary years; also their address (`view=`). */
-export type DataTab = "datasets" | "add" | "boundary";
+/** The data sheet's tabs: the Study home, the datasets (and Browse), adding a file, boundary years; also their address
+ * (`view=`). */
+export type DataTab = "home" | "datasets" | "add" | "boundary";
 
-/** What the rail, the palette or an address asks of the data sheet: a tab; `n` makes each new. */
-export interface DataStart { step: DataTab; n: number }
+/** What the rail, the palette, an address or the map's drop zone asks of the data sheet: a tab, and a file to add
+ * (dropped on the map) or Browse (the key "b"); `n` makes each new. */
+export interface DataStart { step: DataTab; n: number; file?: File; /** Browse every variable, starting at this level (null: the finest). */ browse?: number | null }
 
 const DATA_TABS: { tab: DataTab; text: string }[] = [
-  { tab: "datasets", text: "Datasets" }, { tab: "add", text: "Add data" }, { tab: "boundary", text: "Boundary years" },
+  { tab: "home", text: "Home" }, { tab: "datasets", text: "Datasets" }, { tab: "add", text: "Add data" }, { tab: "boundary", text: "Boundary years" },
 ];
 
-/** A tab's first step. */
-const stepOf = (t: DataTab | undefined): Step => (t === "boundary" ? { kind: "boundary", preview: null } : t === "add" ? { kind: "add" } : { kind: "start" });
+/** A tab's first step; Data opens on the Study home (Add data instead while the project has no dataset). */
+const stepOf = (t: DataTab | undefined, browse?: number | null): Step => (browse !== undefined ? { kind: "browse", dataset: null, level: browse }
+  : t === "boundary" ? { kind: "boundary", preview: null } : t === "add" ? { kind: "add" } : t === "datasets" ? { kind: "start" } : { kind: "home" });
 
 /** Only a table's matches can be reviewed from its pinned file (lines have none; a bridged
  * table's are matched again from Boundary years). */
@@ -423,20 +477,26 @@ export function DataSheet(props: {
   onFormula?: (line: string, unit: string) => void;
   /** The tab shown, each time it changes (App writes it in the address). */
   onTab?: (tab: DataTab) => void;
+  /** Open the analysis log (App), from the Study home. */
+  onLog?: () => void;
 }) {
-  const [step, setStep] = useState<Step>(stepOf(props.start?.step));
+  const [step, setStep] = useState<Step>(stepOf(props.start?.step, props.start?.browse));
   useEffect(() => {
-    if (props.start) setStep(stepOf(props.start.step));
+    if (props.start) setStep(stepOf(props.start.step, props.start.browse));
+    if (props.start?.file) void upload(props.start.file);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.start?.n]);
-  const tab: DataTab = step.kind === "start" || step.kind === "browse" ? "datasets" : step.kind === "boundary" ? "boundary" : "add";
+  const tab: DataTab = step.kind === "home" ? "home" : step.kind === "start" || step.kind === "browse" ? "datasets" : step.kind === "boundary" ? "boundary" : "add";
+  // With no dataset there is no study to show a home of: Data keeps opening on Add data, the drop zone.
+  const empty = props.datasets?.length === 0;
+  useEffect(() => {
+    if (empty && step.kind === "home") setStep({ kind: "add" });
+  }, [empty, step.kind]);
   const onTab = props.onTab;
   useEffect(() => onTab?.(tab), [tab, onTab]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
   const [formula, setFormula] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
 
   const levelText = (n: number, many = false) => {
@@ -458,26 +518,36 @@ export function DataSheet(props: {
     }
   }
 
-  async function upload(file: File) {
-    if (!/\.(csv|dta|geojson|gpkg|zip)$/i.test(file.name)) {
-      setError(`${file.name} is not a CSV, a Stata (.dta) file or a line file (GeoJSON, GeoPackage, zipped shapefile); those are the formats this sheet reads for now.`);
+  /** Send a file (chosen, or dropped here or on the map) to the server and go to its kind's step; `query`: an Excel
+   * sheet to read in place of the first, or a CSV's reading in place of the one the server proposes. */
+  async function upload(file: File, query: Record<string, string> = {}) {
+    const refused = refusal(file.name) ?? tooLarge(file);
+    if (refused) {
+      setStep({ kind: "add" });
+      setError(refused);
+      props.announce(`Not added: ${refused}`);
       return;
     }
-    const preview = await run("Reading the file", () => api.upload(file));
-    if (preview?.kind === "lines" || preview?.kind === "polygons") {
-      // Polygons here are old boundaries: values on other polygons are added with `anora data add`.
-      setStep(preview.kind === "lines" ? { kind: "lines", preview } : { kind: "boundary", preview });
+    const preview: FilePreview | null = await run("Reading the file", () => api.upload(file, query));
+    if (!preview) {
+      setStep((s) => (s.kind === "preview" || s.kind === "polygons" ? s : { kind: "add", retry: /\.csv$/i.test(file.name) ? file : undefined }));
+      return;
+    }
+    if (preview.kind === "lines" || preview.kind === "polygons") {
+      setStep(preview.kind === "lines" ? { kind: "lines", preview } : { kind: "polygons", preview, file });
       props.announce(`${preview.filename} read: ${plural(preview.n_rows, preview.kind === "lines" ? "line" : "polygon")}.`);
-    } else if (preview?.kind === "raster") {
-      setError(`${preview.filename} is a raster; rasters are added with anora data add for now.`);
-    } else if (preview) {
-      setStep({ kind: "preview", preview });
+    } else if (preview.kind === "raster") {
+      setStep({ kind: "raster", preview });
+      props.announce(`${preview.filename} read: a raster${preview.raster ? ` of ${count(preview.raster.width)} by ${count(preview.raster.height)} cells` : ""}.`);
+    } else {
+      setStep({ kind: "preview", preview, file });
       props.announce(`${preview.filename} read: ${plural(preview.n_rows, "row")}, ${plural(preview.columns.length, "column")}.`);
     }
   }
 
-  async function match(key: string, req: MatchRequest) {
-    const table = await run("Matching the keys", () => api.match(key, req));
+  async function match(key: string, req: MatchRequest & Partial<Reading> & { sheet?: string }) {
+    // A new upload goes through /add, which takes its sheet and reading; a review re-reads the pinned file as recorded.
+    const table = await run("Matching the keys", () => (req.sha256 ? api.add(key, { kind: "table", ...req }) : api.match(key, req)));
     if (!table) return;
     props.onDatasets();
     const origin = new Map(table.rows.map((r) => [rowId(r), groupOf(r)]));
@@ -486,12 +556,12 @@ export function DataSheet(props: {
   }
 
   async function doImport(key: string, add?: () => Promise<AddResult>) {
-    const table = await run(add ? "Measuring the lines on every unit" : "Importing", add ?? (() => api.import(key)));
+    const table = await run(add ? "Placing it on every unit" : "Importing", add ?? (() => api.import(key)));
     if (!table) return;
     props.onDatasets();
     setStep({ kind: "imported", key, table });
     props.announce(table.failed ? "Not imported: a check failed." : "Imported. The checks are listed.");
-    toast(table.failed ? `${key}: not imported, a check failed` : `${key} imported: ${add ? "measured on every unit" : plural(table.rows.length, "key")}`, !table.failed);
+    toast(table.failed ? `${key}: not imported, a check failed` : `${key} imported: ${add ? "placed on every unit" : plural(table.rows.length, "key")}`, !table.failed);
   }
 
   /** Review a dataset already in the project: match its own pinned file again (saved verdicts
@@ -511,7 +581,9 @@ export function DataSheet(props: {
 
   let title = "Data";
   let kicker = props.datasets ? plural(props.datasets.length, "dataset") : "Datasets";
-  if (step.kind === "add") {
+  if (step.kind === "home") {
+    title = "Study home";
+  } else if (step.kind === "add") {
     title = "Add data";
     kicker = "Add data: a file";
   } else if (step.kind === "preview") {
@@ -520,6 +592,9 @@ export function DataSheet(props: {
   } else if (step.kind === "lines") {
     title = step.preview.filename;
     kicker = "Add data: lines";
+  } else if (step.kind === "raster" || step.kind === "polygons") {
+    title = step.preview.filename;
+    kicker = `Add data: ${step.kind === "raster" ? "a raster" : "polygons"}`;
   } else if (step.kind === "boundary") {
     title = "Boundary years";
     kicker = "Add data: old boundaries";
@@ -551,38 +626,22 @@ export function DataSheet(props: {
         } />}>
       <div ref={body}>
         {busy && <p className="note data-busy" role="status">{busy}…</p>}
-        {error && <Failure text={capitalise(error)} />}
+        {error && <Failure text={sentence(error)} />}
 
         {step.kind === "add" && (
           <>
-            <div className={`drop${dragging ? " drop-over" : ""}`}
-              onDragOver={(e: DragEvent) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e: DragEvent) => {
-                e.preventDefault();
-                setDragging(false);
-                const f = e.dataTransfer.files[0];
-                if (f) void upload(f);
-              }}>
-              <button type="button" className="btn" disabled={!!busy} onClick={() => fileInput.current?.click()}>
-                <Upload size={16} aria-hidden="true" /> Choose a file
-              </button>
-              <span className="drop-text">or drop a CSV or Stata (.dta) file, or lines (GeoJSON, GeoPackage, zipped shapefile), here</span>
-              <input ref={fileInput} type="file" accept=".csv,.dta,.geojson,.gpkg,.zip" hidden aria-label="A CSV or Stata (.dta) file, or a line file"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (f) void upload(f);
-                }} />
-            </div>
+            <FileDrop busy={!!busy} onFile={(f) => void upload(f)} />
+            {step.retry && <ReadAgain file={step.retry} busy={!!busy} onRead={(r) => void upload(step.retry!, { ...r })} />}
             <p className="note">The file is copied into this project (build/sources/, which is not tracked) and
-              pinned by its SHA-256; it is never changed. Its keys are matched to one level's units: exact
-              matches are taken, every other key is shown for you to confirm or leave out, one by one.</p>
+              pinned by its SHA-256; it is never changed. A table's keys are matched to one level's units: exact
+              matches are taken, every other key is shown for you to confirm or leave out, one by one. Points, a
+              raster, polygons and lines are placed on every unit of every level and on every hexagon.</p>
           </>
         )}
+
+        {step.kind === "home" && (props.datasets?.length
+          ? <StudyHome datasets={props.datasets} announce={props.announce} onLog={() => props.onLog?.()} />
+          : <Skeleton rows={3} />)}
 
         {step.kind === "start" && (
           <>
@@ -592,19 +651,43 @@ export function DataSheet(props: {
             )}
             {formula && props.onFormula && <DataFormula onInsert={props.onFormula} onClose={() => setFormula(false)} />}
             <DatasetList datasets={props.datasets} error={props.datasetsError} shown={props.shown}
-              levelText={levelText} onShow={props.onShow} onReview={review} onRetry={props.onDatasets}
+              levels={props.levels} levelText={levelText} onShow={props.onShow} onReview={review} onRetry={props.onDatasets}
+              busy={!!busy} run={run} onChanged={(said) => { props.onDatasets(); props.announce(said); toast(said); }}
               onBrowse={(d) => setStep({ kind: "browse", dataset: d?.key ?? null, level: d?.level ?? null })} />
           </>
         )}
 
         {step.kind === "preview" && (
-          <PreviewStep preview={step.preview} levels={props.levels} levelText={levelText}
+          <PreviewStep key={`${step.preview.sha256}:${step.preview.sheet ?? ""}:${JSON.stringify(step.preview.dialect ?? null)}`} preview={step.preview} levels={props.levels} levelText={levelText}
             existing={props.datasets?.map((d) => d.key) ?? []} busy={!!busy}
+            onSheet={(sheet) => void upload(step.file, { sheet })}
+            onReading={(r) => void upload(step.file, { encoding: r.encoding, delimiter: r.delimiter, decimal: r.decimal })}
             onBack={() => {
               setError(null);
               setStep({ kind: "add" });
             }}
-            onMatch={(key, req) => void match(key, req)} />
+            onMatch={(key, req) => void match(key, req)}
+            onPoints={(key, body) => void doImport(key, () => api.add(key, body))} />
+        )}
+
+        {step.kind === "raster" && (
+          <RasterStep preview={step.preview} existing={props.datasets?.map((d) => d.key) ?? []} busy={!!busy}
+            onBack={() => {
+              setError(null);
+              setStep({ kind: "add" });
+            }}
+            onImport={(key, body) => void doImport(key, () => api.add(key, body))} />
+        )}
+
+        {step.kind === "polygons" && (
+          <PolygonsStep key={step.preview.sha256} preview={step.preview} existing={props.datasets?.map((d) => d.key) ?? []} busy={!!busy}
+            onLayer={step.file ? (layer) => void upload(step.file!, { layer }) : undefined}
+            onBoundary={() => setStep({ kind: "boundary", preview: step.preview })}
+            onBack={() => {
+              setError(null);
+              setStep({ kind: "add" });
+            }}
+            onImport={(key, body) => void doImport(key, () => api.add(key, body))} />
         )}
 
         {step.kind === "lines" && (
@@ -633,7 +716,7 @@ export function DataSheet(props: {
         {step.kind === "match" && (
           <MatchStep key={step.key} dataKey={step.key} level={step.level} table={step.table} origin={step.origin} units={step.units}
             names={props.names} levelText={levelText} busy={!!busy} announce={props.announce}
-            onTable={(table) => setStep({ ...step, table })}
+            onTable={(f) => setStep((s) => (s.kind === "match" ? { ...s, table: f(s.table) } : s))}
             onError={setError}
             onImport={() => void doImport(step.key)}
             onBack={() => {
@@ -644,7 +727,7 @@ export function DataSheet(props: {
 
         {step.kind === "browse" && (
           <>
-            <BrowseTable key={step.dataset ?? ""} dataset={step.dataset} level={step.level} announce={props.announce}
+            <BrowseTable key={`${step.dataset ?? ""}:${step.level ?? ""}`} dataset={step.dataset} level={step.level} announce={props.announce}
               onSelect={(id, lv) => props.onSelectUnit?.(id, lv)} />
             <div className="data-actions">
               <button type="button" className="btn" onClick={() => setStep({ kind: "start" })}>Back to the datasets</button>
@@ -671,16 +754,24 @@ function DatasetList(props: {
   datasets: Dataset[] | null;
   error: string | null;
   shown: { key: string; column: string } | null;
+  levels: LevelInfo[];
   levelText: (n: number, many?: boolean) => string;
   onShow: (key: string, column: string) => void;
   onReview: (d: Dataset) => void;
   onRetry: () => void;
   /** Open Browse on one dataset, or (null) on every variable. */
   onBrowse: (d: Dataset | null) => void;
+  /** Discard, retire, Undo (Remove.tsx): run through the sheet's busy line and error, then told what changed. */
+  busy: boolean;
+  run: (what: string, fn: () => Promise<unknown>) => Promise<unknown>;
+  onChanged: (said: string) => void;
 }) {
+  const use = useUsage(props.datasets);
+  const health = useHealth(props.datasets);
+  const discarded = <Discarded list={use?.discarded} busy={props.busy} run={props.run} onChanged={props.onChanged} />;
   if (props.error) return <Failure text={`The datasets could not be listed: ${props.error}`} onRetry={props.onRetry} />;
   if (!props.datasets) return <><p className="visually-hidden">Listing the datasets.</p><Skeleton rows={2} /></>;
-  if (!props.datasets.length) return <p className="note">No dataset has been added to this project yet.</p>;
+  if (!props.datasets.length) return <><p className="note">No dataset has been added to this project yet.</p>{discarded}</>;
   return (
     <section className="datasets" aria-labelledby="datasets-title">
       <h3 id="datasets-title">In this project <span className="count num">{count(props.datasets.length)}</span></h3>
@@ -697,7 +788,7 @@ function DatasetList(props: {
             <h4>{d.key} <span className="muted">{d.file}</span></h4>
             {how ? <p className="note">{how}; {state}.</p> : <p className="note">{capitalise(props.levelText(d.level, true))} by {d.by} ({d.key_column}); {plural(d.rows, "row")};
               {" "}{count(exact)} exact, {count(d.matches.confirmed ?? 0)} confirmed, {count(d.matches.rejected ?? 0)} left out; {state}.</p>}
-            {d.layer ? (
+            {d.layer && !d.retired ? (
               <ul className="plain-list column-list" aria-label={`Columns of ${d.key}`}>
                 {d.columns.map((c) => {
                   const on = props.shown?.key === d.key && props.shown.column === c.name;
@@ -712,11 +803,16 @@ function DatasetList(props: {
                 })}
               </ul>
             ) : null}
+            <HealthLine health={health?.datasets.find((h) => h.key === d.key)} staleError={health?.stale_error ?? null} />
+            {!d.retired && <CodebookEditor dataset={d} levels={props.levels} levelText={props.levelText}
+              tests={use?.datasets[d.key]?.tests.map((t) => t.id) ?? []} busy={props.busy} run={props.run} onChanged={props.onChanged} />}
             {d.layer && <button type="button" className="link browse-one" onClick={() => props.onBrowse(d)}>Browse</button>}
             {isTable(d) && <button type="button" className="link" onClick={() => props.onReview(d)}>Review the matches</button>}
+            <Removal dataset={d} use={use?.datasets[d.key]} busy={props.busy} run={props.run} onChanged={props.onChanged} />
           </article>
         );
       })}
+      {discarded}
     </section>
   );
 }
@@ -737,15 +833,25 @@ function looksNumeric(rows: Preview["rows"], i: number): boolean {
 }
 
 function PreviewStep(props: {
-  preview: Preview;
+  preview: FilePreview;
   levels: LevelInfo[];
   levelText: (n: number, many?: boolean) => string;
   existing: string[];
   busy: boolean;
+  /** Read another of an Excel workbook's sheets. */
+  onSheet: (sheet: string) => void;
+  /** Read a CSV in another reading. */
+  onReading: (r: Reading) => void;
   onBack: () => void;
-  onMatch: (key: string, req: MatchRequest) => void;
+  onMatch: (key: string, req: MatchRequest & Partial<Reading> & { sheet?: string }) => void;
+  /** Import the rows as points (POST /api/datasets/{key}/add). */
+  onPoints: (key: string, body: Record<string, unknown>) => void;
 }) {
   const p = props.preview;
+  /** The reading the import states: the one the preview was read in (the server's proposal, or the person's choice). */
+  const reading: Partial<Reading> = p.dialect ? { encoding: p.dialect.encoding, delimiter: p.dialect.delimiter, decimal: p.dialect.decimal } : {};
+  const [rowsAre, setRowsAre] = useState<"units" | "points">("units");
+  const [pts, setPts] = useState<PointsChoice>(NO_POINTS);
   const [key, setKey] = useState(p.key);
   const [level, setLevel] = useState("");
   const [keyColumn, setKeyColumn] = useState("");
@@ -754,17 +860,24 @@ function PreviewStep(props: {
   const [columns, setColumns] = useState<string[]>([]);
   /** Ticked value columns the person marks as a rate or share (the codebook's `rate`). */
   const [rates, setRates] = useState<string[]>([]);
-  const missing = [!key.trim() && "a name", !level && "a level", !keyColumn && "the key column", !by && "code or name"].filter(Boolean) as string[];
+  const missing = rowsAre === "points" ? [!key.trim() && "a name", ...pointsMissing(pts)].filter(Boolean) as string[]
+    : [!key.trim() && "a name", !level && "a level", !keyColumn && "the key column", !by && "code or name"].filter(Boolean) as string[];
   const values = p.columns.filter((c) => c !== keyColumn && c !== parent);
 
   function submit(e: FormEvent) {
     e.preventDefault();
     if (missing.length) return;
+    if (rowsAre === "points") {
+      props.onPoints(key.trim(), { ...pointsBody(pts), ...reading, sha256: p.sha256, filename: p.filename, ...(p.sheet ? { sheet: p.sheet } : {}) });
+      return;
+    }
     const picked = columns.filter((c) => values.includes(c));
     props.onMatch(key.trim(), {
       sha256: p.sha256, filename: p.filename, level: Number(level), key_column: keyColumn, by: by as "code" | "name",
       ...(by === "name" && parent ? { parent_column: parent } : {}),
       ...(picked.length ? { columns: picked.map((c) => (rates.includes(c) ? { name: c, rate: true } : c)) } : {}),
+      ...(p.sheet ? { sheet: p.sheet } : {}),
+      ...reading,
     });
   }
 
@@ -773,9 +886,36 @@ function PreviewStep(props: {
       <dl className="facts">
         <div><dt>Rows</dt><dd className="num">{count(p.n_rows)}</dd></div>
         <div><dt>Columns</dt><dd className="num">{count(p.columns.length)}</dd></div>
-        <div><dt>Format</dt><dd>{p.format === "dta" ? "Stata .dta" : "CSV"}</dd></div>
+        <div><dt>Format</dt><dd>{formatName(p.format)}</dd></div>
         <div><dt>Size</dt><dd className="num">{count(p.size)} bytes</dd></div>
       </dl>
+      {p.sheets && p.sheets.length > 0 && (
+        <div className="field">
+          <label htmlFor="data-sheet">Sheet</label>
+          <select id="data-sheet" value={p.sheet ?? p.sheets[0]} disabled={props.busy} onChange={(e) => props.onSheet(e.target.value)}>
+            {p.sheets.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+          <p className="note">The sheet's first row is its header.</p>
+        </div>
+      )}
+      {p.dialect && (
+        <fieldset className="field reading">
+          <legend>Read as</legend>
+          <p className="note reading-found">{p.dialect.found}</p>
+          <div className="reading-choices">
+            {READINGS.map((r) => (
+              <label key={r.key}>{r.label}{" "}
+                <select id={`data-${r.key}`} value={p.dialect![r.key]} disabled={props.busy}
+                  onChange={(e) => props.onReading({ ...p.dialect!, [r.key]: e.target.value })}>
+                  {r.choices.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <p className="note">Check the names in the rows below: the import reads the file as shown here, and the
+            recipe records it.</p>
+        </fieldset>
+      )}
       <div className="preview-wrap" tabIndex={0} role="region" aria-label={`The first ${Math.min(PREVIEW_ROWS, p.rows.length)} rows`}>
         <table className="preview">
           <caption className="visually-hidden">The first rows of {p.filename}</caption>
@@ -789,12 +929,20 @@ function PreviewStep(props: {
       </div>
       <p className="note">The first {Math.min(PREVIEW_ROWS, p.rows.length)} of {plural(p.n_rows, "row")}, as read.</p>
 
+      <fieldset className="field">
+        <legend>Each row is</legend>
+        <label className="choice"><input type="radio" name="data-rows" value="units" checked={rowsAre === "units"} onChange={() => setRowsAre("units")} /> a
+          unit, named or coded in a key column</label>
+        <label className="choice"><input type="radio" name="data-rows" value="points" checked={rowsAre === "points"} onChange={() => setRowsAre("points")} /> a
+          point, at a latitude and longitude</label>
+      </fieldset>
       <div className="field">
         <label htmlFor="data-key">Name in this project</label>
         <input id="data-key" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off" />
         {props.existing.includes(key.trim()) && <p className="note">A dataset of this name exists: its recipe is replaced,
           and its saved verdicts are replayed for the keys they cover.</p>}
       </div>
+      {rowsAre === "points" ? <PointsFields columns={p.columns} value={pts} onChange={setPts} /> : <>
       <div className="field">
         <label htmlFor="data-level">The units its rows describe</label>
         <select id="data-level" value={level} onChange={(e) => setLevel(e.target.value)}>
@@ -847,9 +995,10 @@ function PreviewStep(props: {
           person) and the fragility check that drops the unit holding most of its total is skipped, with that
           reason.</p>
       </fieldset>
+      </>}
       <div className="data-actions">
         <button type="submit" className="btn btn-primary" disabled={props.busy || missing.length > 0}
-          aria-describedby={missing.length ? "data-missing" : undefined}>Match</button>
+          aria-describedby={missing.length ? "data-missing" : undefined}>{rowsAre === "points" ? "Import" : "Match"}</button>
         <button type="button" className="btn" onClick={props.onBack}>Choose another file</button>
       </div>
       {missing.length > 0 && <p id="data-missing" className="note">Still to choose: {missing.join(", ")}.</p>}
@@ -868,7 +1017,8 @@ function MatchStep(props: {
   levelText: (n: number, many?: boolean) => string;
   busy: boolean;
   announce: (text: string) => void;
-  onTable: (t: MatchTable) => void;
+  /** The table changed from the one shown when the answer comes (a verdict and a parent mapping can cross). */
+  onTable: (f: (t: MatchTable) => MatchTable) => void;
   onError: (e: string | null) => void;
   onImport: () => void;
   onBack: () => void;
@@ -876,6 +1026,8 @@ function MatchStep(props: {
   const { table } = props;
   const list = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [mapping, setMapping] = useState(false);     // a parent mapping is being saved: no verdict until it is
+  const held = saving !== null || mapping;
   const left = unresolved(table.rows);
 
   // Every unit at the level, for "another unit": its name, its parent's, its id.
@@ -892,7 +1044,8 @@ function MatchStep(props: {
 
   const byGroup = new Map<Group, MatchRow[]>();
   for (const r of table.rows) {
-    const g = props.origin.get(rowId(r)) ?? groupOf(r);
+    // A row keeps the group it was first listed in, but one a parent mapping turned exact is exact.
+    const g = r.how === "exact_name" ? "exact" : props.origin.get(rowId(r)) ?? groupOf(r);
     byGroup.set(g, [...(byGroup.get(g) ?? []), r]);
   }
 
@@ -910,13 +1063,16 @@ function MatchStep(props: {
     props.onError(null);
     try {
       const res = await api.verdict(props.dataKey, { source_key: r.source_key, source_parent: r.source_parent, unit_id: unit ? unit.id : null });
-      const rows = table.rows.map((x) => (rowId(x) === id
+      props.onTable((t) => ({ ...t, unresolved: res.unresolved, rows: t.rows.map((x) => (rowId(x) === id
         ? { ...x, how: unit ? "confirmed" as const : "rejected" as const, unit_id: unit?.id ?? "", unit_name: unit?.name ?? "" }
-        : x));
-      props.onTable({ ...table, rows, unresolved: res.unresolved });
+        : x)) }));
       props.announce(`${r.source_key}: ${unit ? `confirmed as ${unit.name}` : "left out"}. ${res.unresolved ? `${plural(res.unresolved, "key")} still to decide.` : "Every key is decided; the dataset can be imported."}`);
-      // After React has drawn the verdict, so the row's pending mark is current.
-      window.requestAnimationFrame(() => focusNext(id));
+      // After React has drawn the verdict, so the row's pending mark is current; and only while focus is still on this
+      // row (or nowhere): an arrow key pressed in the meantime has already moved it, and that is not undone.
+      window.requestAnimationFrame(() => {
+        const at = document.activeElement as HTMLElement | null;
+        if (!at || at === document.body || at.closest<HTMLElement>(".match-row")?.dataset.id === id) focusNext(id);
+      });
     } catch (e) {
       props.onError(message(e));
       props.announce(`Not saved: ${message(e)}`);
@@ -940,11 +1096,17 @@ function MatchStep(props: {
       // One keystroke confirms this row's first suggestion, and only this row's.
       e.preventDefault();
       const s = r.suggestions[0];
-      if (s && saving === null) void verdict(r, { id: s.unit_id, name: s.name });
+      if (s && !held) void verdict(r, { id: s.unit_id, name: s.name });
     } else if ((e.key === "Delete" || e.key === "x" || e.key === "X") && !e.repeat) {
       e.preventDefault();
-      if (saving === null) void verdict(r, null);
+      if (!held) void verdict(r, null);
     }
+  }
+
+  /** Rows a parent mapping (or its undo) changed, in place; the keys still to decide as the server counts them. */
+  function changed(rows: MatchRow[], left: number) {
+    const by = new Map(rows.map((x) => [rowId(x), x]));
+    props.onTable((t) => ({ ...t, rows: t.rows.map((x) => by.get(rowId(x)) ?? x), unresolved: left }));
   }
 
   const exact = byGroup.get("exact") ?? [];
@@ -963,6 +1125,11 @@ function MatchStep(props: {
       <datalist id={listId}>
         {options.map((o) => <option key={o.id} value={o.label} />)}
       </datalist>
+      {!props.units && (
+        <ParentMap dataKey={props.dataKey} levelName={props.levelText(props.level - 1)} version={left}
+          parentName={(id) => props.names[props.level - 1]?.get(id)?.name ?? id} disabled={saving !== null || props.busy}
+          onSaving={setMapping} onRows={changed} onError={props.onError} announce={props.announce} />
+      )}
       <div ref={list}>
         {GROUPS.map((g) => {
           const rows = byGroup.get(g.group) ?? [];
@@ -974,7 +1141,7 @@ function MatchStep(props: {
               <ul className="match-list">
                 {rows.map((r) => (
                   <MatchRowView key={rowId(r)} row={r} options={options} listId={listId}
-                    levelName={props.units ? "old unit" : props.levelText(props.level)} saving={saving === rowId(r)} disabled={saving !== null}
+                    levelName={props.units ? "old unit" : props.levelText(props.level)} saving={saving === rowId(r)} disabled={held}
                     onKeyDown={(e) => onRowKey(e, r)} onVerdict={(u) => void verdict(r, u)} />
                 ))}
               </ul>
@@ -1000,7 +1167,7 @@ function MatchStep(props: {
         )}
       </div>
       <div className="data-actions">
-        <button type="button" className="btn btn-primary" disabled={left > 0 || props.busy || saving !== null}
+        <button type="button" className="btn btn-primary" disabled={left > 0 || props.busy || held}
           aria-describedby="import-state" onClick={props.onImport}>Import</button>
         {exact.length < table.rows.length && (
           <button type="button" className="btn" onClick={() => save(`${props.dataKey}-unmatched.csv`, unmatchedCsv(table.rows))}>
@@ -1054,7 +1221,7 @@ function MatchRowView(props: {
     }
   }
 
-  const verdictText = r.how === "confirmed" ? <>Confirmed: <b>{r.unit_name}</b> <span className="muted">({r.unit_id})</span></>
+  const verdictText = r.how === "confirmed" ? <>Confirmed: <b className="seal-soft">{r.unit_name}</b> <span className="muted">({r.unit_id})</span></>
     : r.how === "rejected" ? <>Left out</> : r.how === "ambiguous" ? <>Ambiguous: to decide</> : <>To decide</>;
   return (
     <li className={`match-row${pending ? " is-pending" : ""}`} tabIndex={0} data-id={rowId(r)} data-pending={pending}

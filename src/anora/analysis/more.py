@@ -9,16 +9,11 @@ any project; anora.server.analysis_more serves it.
     rerun(project_dir, ctx, obj)         a spec, a list of specs or an export run and logged again (6766)
     unit_csv(ctx, u)                     every value at one unit, with its ids and centroid (unitCSV 6800)
 """
-# How one on-demand check (the *_of(ctx, e, ...) functions below, e.g. huber_of) is wired end to end; a new one
-# needs every step, or it is missing from a surface or leaks blinded data:
-#   1. here: name_of(ctx, e, ...) -> dict, refitting test e from its spec; ValueError for anything it refuses
-#   2. server/analysis_more.py: GET /api/analyses/{id}/<name> -> refit(id_, e, ctx, more.name_of, ...) (409 on ValueError)
-#   3. server/plan_routes.py: <name> in the per-test route list, so a sealed plan's blinded variables stay unseen
-#   4. api.py: Project.<name>(id_) -> self._check(id_, "name_of", ...) (blinding and data checks, Refused on ValueError)
-#   5. cli.py: CHECKS["<name>"], the help line `anora check` lists
-#   6. web/src/api.ts: api.<name>(id) and its response type
-#   7. web/src/ResultExtras.tsx: the Part that fetches and draws it on a result card
-#   8. docs/API.md: the `.<name>(id)` row
+# Each on-demand check (the *_of(ctx, e, ...) functions below, e.g. huber_of) is declared once in
+# anora/analysis/registry.py, which gives it its route, blinding entry, Python API method, `anora check` entry, card row
+# and palette words; tests/unit/test_registry.py fails for a *_of that is not declared there. A check is
+# name_of(ctx, e, ...) -> dict, refitting test e from its spec, with ValueError for anything it refuses (a 409 on the
+# route, Refused in the API); its Part in web/src/ResultExtras.tsx and its row in docs/API.md are written by hand.
 # The design X from cj_data (via _data / _refit) is a list of columns [const, x terms, c terms, FE dummies], so the
 # j-th explanatory variable is column 1 + j, the terms are 1..nt, and columns from extra(d) come after the dummies.
 from __future__ import annotations
@@ -33,6 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from anora import __version__
+from anora.analysis import registry
 from anora.analysis.flags import fn
 from anora.analysis.log import _decode, _plain, run_and_log, units_path, write_units
 from anora.codegen.jsnum import js_str, to_fixed
@@ -97,6 +93,75 @@ CURVE_NOTE = (
 CURVE_P_NOTE = (
     "p uses the test's own standard errors (robust, classical or clustered) where the unit allows them, otherwise "
     "robust; it does not allow for spatial correlation, so read the recorded test's Conley and placebo p beside it.")
+
+
+# ---- the p rule for checks (decision 2, Rauf 26 December 2026) ---------------------------------------
+# A check withholds its p-values when the fit it rests on, the logged test, has fewer than ctx.min_df residual
+# degrees of freedom: n - k, or G - 1 when clustered (the clustered t's df, stats/models.py dfP). The rule is about
+# the fit, so a chi-square of 1 df on a fit with 34 keeps its p. The headline's own rule (stats/run.py, n - k) is
+# not changed, and nothing is logged: server/analysis_more.py applies withhold_p to every check's answer from refit,
+# paper/checks.py to its table, and the page's "Show anyway" puts the values back from p_rule. A p that is a rank
+# among permutations or sign patterns has no t, F or chi-square reference: it is shown, and p_rule says why.
+# anora.api applies withhold_p to each Project check (`anora check` goes through it), with show_p=True as "Show
+# anyway". The specification curve (a queued job, not refit): each specification is its own fit, whose p quick_fit
+# withholds on its own n - k as the headline does; curve() withholds a clustered one's p below ctx.min_df on G - 1.
+RANK_P = {c.fn: c.rank_p for c in registry.CHECKS if c.rank_p}     # the declarations' rank_p
+
+
+def is_p_key(key: str) -> bool:
+    """A key that holds a p-value in a check's answer: p, p_lr, mundlak_p, pK."""
+    return key == "p" or key.startswith("p_") or key.endswith("_p") or re.match(r"p[A-Z]", key) is not None
+
+
+def fit_df(e: dict) -> tuple[int, str] | None:
+    """The residual df of logged test e and how they are counted; None when the entry does not say. Clustered, the
+    fewer of G - 1 and n - k, so a check never shows a p the headline withholds on n - k."""
+    got = []
+    if e.get("n") is not None and e.get("k") is not None:
+        got.append((int(e["n"]) - int(e["k"]), f"{int(e['n'])} units less {int(e['k'])} coefficients"))
+    if e.get("G") is not None:
+        got.append((int(e["G"]) - 1, f"{int(e['G'])} clusters, G \u2212 1"))
+    return min(got, key=lambda x: x[0]) if got else None
+
+
+def withhold_p(ctx: Context, out: dict, check: str, *fits: dict) -> dict:
+    """`out`, the answer of check `check` (a *_of name) on the logged fits (one, or two for compare_of), with every
+    p-value replaced by None when the fewest residual df among them is below ctx.min_df, and p_rule: {df, min_df,
+    why, withheld, text, values: [[path, p], ...]} (the values withheld, for "Show anyway"). `out` itself is not
+    changed, and is returned as it is when the fits have enough df or it holds no p."""
+    got = [x for x in (fit_df(e) for e in fits) if x is not None]
+    if not got or min(got)[0] >= ctx.min_df:
+        return out
+    df, how = min(got)
+    base = f"the fit this check rests on has {df} residual degrees of freedom ({how}), fewer than {ctx.min_df}"
+    values: list = []
+
+    def walk(v, path, inside):
+        """v with the numbers under a p key set to None, each recorded with its path."""
+        if isinstance(v, dict):
+            return {k: walk(x, [*path, k], inside or is_p_key(k)) for k, x in v.items()}
+        if isinstance(v, list):
+            return [walk(x, [*path, i], inside) for i, x in enumerate(v)]
+        if inside and isinstance(v, (int, float)) and not isinstance(v, bool):
+            values.append([path, v])
+            return None
+        return v
+
+    rule = {"df": df, "min_df": ctx.min_df, "why": base}
+    if check in RANK_P:
+        return {**out, "p_rule": {**rule, "withheld": False, "values": [], "text": (
+            f"Its p is shown although {base}: it is a rank among {RANK_P[check]}, not read from a t, F or "
+            "\u03c7\u00b2 distribution.")}}
+    new = walk(out, [], False)
+    if not values:
+        return out
+    # The headline withholds its own p on n - k alone (stats/run.py); when only G - 1 is short it shows it, flagged.
+    if any(e.get("n") is not None and e.get("k") is not None and int(e["n"]) - int(e["k"]) < ctx.min_df for e in fits):
+        head = f", as the test's own p is withheld below {ctx.min_df}"
+    else:
+        head = ". The test's own p is shown, flagged as resting on few clusters: read it with care"
+    return {**new, "p_rule": {**rule, "withheld": True, "values": values,
+                              "text": f"p withheld: {base}{head}. The statistics are shown."}}
 
 
 # ---- the residuals ---------------------------------------------------------------------------------
@@ -2063,10 +2128,27 @@ def default_dims(e: dict) -> dict:
     return {"c": bool(s["c"]), "u": True, "tf": s["model"] == "ols", "fe": False}
 
 
-def curve(ctx: Context, e: dict, dims: dict, xi: int = 0) -> dict:
+def _few_clusters(ctx: Context, specs: list[dict], res: list[dict]) -> dict:
+    """{index: (G, p)} of each clustered specification whose fit has a p and fewer than ctx.min_df + 1 clusters, G
+    counted on the units it used (cj_data's cluster labels, as fit_ols and fit_poisson count them)."""
+    out = {}
+    for i, (sp, r) in enumerate(zip(specs, res)):
+        if r.get("p") is None or not cluster_of(sp["se"]):
+            continue
+        cl = cj_data(ctx, sp, sp["unit"]).get("cl")
+        if cl is not None and len(set(cl)) - 1 < ctx.min_df:
+            out[i] = (len(set(cl)), r["p"])
+    return out
+
+
+def curve(ctx: Context, e: dict, dims: dict, xi: int = 0, show_p: bool = False, save_to=None) -> dict:
     """Every specification of test e's curve fitted for the coefficient of its explanatory variable
     xi, sorted by the standardised coefficient as the viewer sorts them. ValueError for more than
-    SC_MAX specifications."""
+    SC_MAX specifications. The p rule (decision 2): a clustered specification's p is withheld when its own fit has
+    fewer than ctx.min_df clusters less one (quick_fit withholds on n - k itself), and p_rule says which, with the
+    values for "Show anyway" (withhold_p's form); show_p=True shows them. A withheld p is not counted as p < 0.05 in
+    the summary, whose sentence says so. save_to: a project folder, given the withheld curve (save_curve) whatever
+    show_p, so the appendix and curve.csv never read a p shown anyway."""
     s = e["spec"]
     valid_spec(ctx, s)                      # registers a composite's parts
     specs = curve_specs(ctx, e, dims)
@@ -2081,6 +2163,19 @@ def curve(ctx: Context, e: dict, dims: dict, xi: int = 0) -> dict:
             r = {"error": str(err) or type(err).__name__}
         res.append(r)
     secs = time.perf_counter() - t0
+    few_g = _few_clusters(ctx, specs, res)        # {spec index: (G, its p)}
+    c = _curve_of(ctx, e, dims, xi, specs, [{**r, "p": None} if i in few_g else r for i, r in enumerate(res)],
+                  secs, few_g)
+    if save_to is not None:
+        save_curve(save_to, c)
+    return _curve_of(ctx, e, dims, xi, specs, res, secs, {}) if show_p and few_g else c
+
+
+def _curve_of(ctx: Context, e: dict, dims: dict, xi: int, specs: list[dict], res: list[dict], secs: float,
+              few_g: dict, unsigned: str = "No sign was predicted") -> dict:
+    """curve's answer from its fits res (a withheld p already None) and few_g, the specifications withheld; unsigned
+    is what the summary says when the term has no sign (the class's curve: signs not compared)."""
+    s = e["spec"]
     items = [(i, sp, r) for i, (sp, r) in enumerate(zip(specs, res))
              if "error" not in r and isinstance(r["std"], float) and math.isfinite(r["std"])]
     items.sort(key=lambda x: x[2]["std"])
@@ -2111,13 +2206,25 @@ def curve(ctx: Context, e: dict, dims: dict, xi: int = 0) -> dict:
     took = f"{round(secs * 1000)} ms" if secs < 1 else f"{secs:.1f} s"
     signs = (f"{pct(n_same)} have the expected sign ({SIGNL[v['sign']]}); {pct(n_sig_same)} have it with p < 0.05, "
              f"and {pct(n_sig_opp)} have the opposite sign with p < 0.05." if want
-             else f"No sign was predicted; {pct(n_sig)} have p < 0.05.")
-    text = (f"{n} specifications estimated"
+             else f"{unsigned}; {pct(n_sig)} have p < 0.05.")
+    text = (f"{n} specification{'' if n == 1 else 's'} estimated"
             + (f", {bad} could not be (a variable missing at that unit, a transform undefined, collinear)" if bad else "")
             + f", in {took}. Median standardised coefficient {fn(med, 3)}. {signs}")
+    k_few = sum(1 for i, _, _ in items if i in few_g)
+    if k_few:
+        text += (f" p withheld on {k_few} of them (clustered, G \u2212 1 below {ctx.min_df}); they are not counted "
+                 "as p < 0.05 above.")
+    rule = {}
+    if few_g:
+        gs = sorted({g for g, _ in few_g.values()})
+        rule = {"p_rule": {"min_df": ctx.min_df, "withheld": True, "clusters": gs,
+                           "values": [[["items", k, "p"], few_g[i][1]] for k, (i, _, _) in enumerate(items) if i in few_g],
+                           "text": f"p withheld on {len(few_g)} clustered specifications: each rests on "
+                                   f"{' or '.join(map(str, gs))} clusters, so G \u2212 1, its residual degrees of freedom, is "
+                                   f"below {ctx.min_df}. The coefficients and intervals are shown."}}
     return {
         "id": e["id"], "x": xi, "term": {"key": v["key"], "tf": v["tf"], "sign": v.get("sign")}, "dims": dims,
-        "n_specs": len(specs), "exploratory": True, "logged": False, "note": CURVE_NOTE, "p_note": CURVE_P_NOTE,
+        "n_specs": len(specs), "exploratory": True, "logged": False, "note": CURVE_NOTE, "p_note": CURVE_P_NOTE, **rule,
         "items": [{"rank": k + 1, "i": i, "as_tested": k == as_tested, "spec": sp, **r}
                   for k, (i, sp, r) in enumerate(items)],
         "failed": [{"i": i, "spec": sp, "error": r["error"]} for i, (sp, r) in enumerate(zip(specs, res)) if "error" in r],
@@ -2128,11 +2235,9 @@ def curve(ctx: Context, e: dict, dims: dict, xi: int = 0) -> dict:
 
 def save_curve(project_dir, c: dict) -> Path:
     """Write curve c to analyses/curves/<id>.json (the last one drawn per test; a NaN raises, as JSON has none)."""
-    p = Path(project_dir) / CURVES / f"{c['id']}.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(_plain(c), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n",
-                 encoding="utf-8", newline="\n")
-    return p
+    from anora import project as proj
+    return proj.write_text(Path(project_dir) / CURVES / f"{c['id']}.json",
+                           json.dumps(_plain(c), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n")
 
 
 def read_curve(project_dir, id_) -> dict | None:

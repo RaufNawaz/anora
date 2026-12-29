@@ -7,6 +7,7 @@ import type { Dataset, Preview } from "./api";
 import { columnTitle } from "./Data";
 import { count, plural } from "./format";
 import "./outputs.css";
+import { Lead } from "./Why";
 
 /** What POST /api/datasets/{key}/add takes for lines. */
 export interface LinesRequest {
@@ -50,7 +51,7 @@ export function LinesStep(props: {
   // The filter's choices: the values seen in the preview's rows (the server reads every feature).
   const col = p.columns.indexOf(filterColumn);
   const seen = col < 0 ? [] : [...new Set(p.rows.map((r) => r[col]).filter((v) => v !== null && v !== "").map(String))].sort();
-  const pops = (props.datasets ?? []).filter((d) => d.layer);
+  const pops = (props.datasets ?? []).filter((d) => d.layer && !d.retired);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -71,8 +72,8 @@ export function LinesStep(props: {
         <div><dt>Format</dt><dd>{p.format}</dd></div>
         <div><dt>Size</dt><dd className="num">{count(p.size)} bytes</dd></div>
       </dl>
-      <p className="note">Every feature is a line. Each measure is taken on every unit of every level and on every
-        hexagon, in the frame's equal-area projection.</p>
+      <Lead why={<>Each measure is taken on every unit of every level and on every hexagon, in the frame's equal-area
+        projection.</>}>Every feature is a line.</Lead>
 
       <div className="field">
         <label htmlFor="lines-key">Name in this project</label>

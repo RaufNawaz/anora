@@ -38,6 +38,10 @@
 .code-node[aria-current="true"] { background: var(--accent-soft); color: var(--accent); }
 .code-node[data-readonly] { color: var(--text-muted); }
 .code-dir { font-weight: 550; }
+@media (forced-colors: active) {
+  .code-node[aria-current="true"] { border-left: 3px solid Highlight; text-decoration: underline 2px; text-underline-offset: 3px; }
+  .code-tab { border: 1px solid ButtonText; border-bottom: 0; }   /* an open file's tab, whose two buttons draw no border */
+}
 
 /* --- tabs, buttons and the editor ------------------------------------------------------------ */
 

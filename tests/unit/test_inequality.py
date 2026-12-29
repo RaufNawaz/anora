@@ -96,7 +96,7 @@ def test_route_and_blinding(built, tmp_path):  # noqa: F811
         assert r.status_code == 200 and r.json()["groups"]["rows"], r.text
         assert c.get(url + "&w=welfare").status_code != 403                  # not blinded yet
         assert c.get(f"/api/explore/inequality?unit={sp.FINE_KEY}&x=lights").status_code == 422
-        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
         assert c.put("/api/plan", headers=W, json=body).status_code == 200
         assert c.get(f"/api/explore/inequality?unit={sp.FINE_KEY}&x=welfare").status_code == 403
         assert c.get(url + "&w=welfare").status_code == 403                  # the weight is a variable too

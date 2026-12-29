@@ -1,22 +1,37 @@
-// One logged test as an offprint: the hypothesis as it was stated before the run, then the result
-// (the Shrines viewer's cjResult, viewer_index.html 4935-5170), the codebook's caveats under it, the
-// generated Stata, R and Python, and running that code on this machine (src/anora/analysis/jobs.py)
-// with its agreement with the result to 1e-6. Every figure is the server's; nothing is computed here
-// but the largest of numbers already shown. Results are worded as associations.
+// One logged test as an offprint: first the plate (Plate.tsx: the hypothesis as it was stated before the run, the
+// estimate, the inference ladder, "Read with care", the Next checks and the receipt), then "All checks" collapsed,
+// grouped by question (layer 3), then the result in full (the Shrines viewer's cjResult, viewer_index.html
+// 4935-5170) with the codebook's caveats, the same test at every unit apart under "New test", the generated Stata,
+// R and Python, and running that code on this machine (src/anora/analysis/jobs.py) with its agreement with the
+// result to 1e-6. Every figure is the server's; nothing is computed here but the largest of numbers already shown.
+// Results are worded as associations.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, Copy, Download } from "lucide-react";
 import { api, codeUrl, pollJob, type Entry, type Job, type Lang, type Moran, type Num, type RunResult, type Term, type Tools, type TestId, type Variables } from "./api";
 import { capitalise, count, plural } from "./format";
 import type { KindsMap } from "./Crosswalk";
 import { Failure } from "./Panels";
-import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, GammaPart, PpmlPart, WeightedPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, MixedPart, BoxCoxPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, DfbetaPart, SplinePart, PredictivePart, ComparePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ReadWithCare, ResidualsSection, type CardAction, type ResidualMap } from "./ResultExtras";
+import { Correlations, DataDownload, DiagnosticsPart, DispersionPart, HuberPart, GammaPart, PpmlPart, WeightedPart, JackknifePart, TobitPart, ZeroInflatedPart, HurdlePart, SpatialLagPart, LogitPart, NegBinPart, DominancePart, RegimesPart, MixedPart, BoxCoxPart, ResidualCorrelogramPart, ResidualLisaPart, GwrPart, EveryUnitSection, InteractionPart, IvPart, JointPart, LincomPart, EquivalencePart, DfbetaPart, SplinePart, PredictivePart, ComparePart, QuantilePart, PredictionsPart, SensitivityPart, PermutationPart, WildBootPart, AvPlotPart, LmTestsPart, ResidualsSection, fresh as freshAction, type CardAction, type ResidualMap } from "./ResultExtras";
+import { AllChecks, Plate, type CheckRow } from "./Plate";
 import { toast } from "./Toasts";
+import { ledgerApi } from "./ledger";
+import { checkWhy, useChecks } from "./checks";
 
 const LANGS: { lang: Lang; name: string }[] = [
   { lang: "stata", name: "Stata" },
   { lang: "r", name: "R" },
   { lang: "python", name: "Python" },
 ];
+
+/** The languages in the person's order (GET /api/user's langs: R first for an R-using co-author), asked once a page. */
+let langsOnce: Promise<typeof LANGS> | null = null;
+function personLangs(): Promise<typeof LANGS> {
+  langsOnce ??= api.user().then((u) => {
+    const got = (u.langs ?? []).map((l) => LANGS.find((x) => x.lang === l)).filter((x) => x !== undefined);
+    return got.length === LANGS.length ? got : LANGS;
+  }, () => LANGS);
+  return langsOnce;
+}
 
 /** A finite number from the log, else null (the log writes NaN and the infinities as text). */
 export function num(v: Num | undefined): number | null {
@@ -105,47 +120,119 @@ export default function ResultCard(props: {
   const unit = v.units.find((u) => u.key === e.unit);
   const groupName = (g: string) => v.units.find((u) => u.key === g)?.name ?? g;
   const pois = s.model === "poisson";
+  const ols = s.model === "ols";
   const cls = !pois && s.se === "classical";
   const cl = s.se.startsWith("cl_") ? s.se.slice(3) : null;
   const seLabel = cl ? `clustered by ${groupName(cl)}${e.G ? ` (${e.G} clusters)` : ""}` : pois ? "robust (sandwich)" : cls ? "classical" : "robust (HC1)";
+  // line A's words for the logged SE: "clustered by province (4)" (PLAN_1_0 0.3)
+  const seLine = cl ? `clustered by ${groupName(cl)}${e.G ? ` (${e.G})` : ""}` : seLabel;
   const names = e.names ?? [];
   const xs = (e.terms ?? []).map((t, j) => ({ t, j })).filter(({ t }) => t.role === "x");
-  const when = String(e.ts).replace("T", " ").slice(0, 19);
+  const art = useRef<HTMLElement>(null);
+  const [allOpen, setAllOpen] = useState(false);
+
+  /** A Next check: open "All checks", bring the check into view and ask it; a rerun only goes to the runs. */
+  const next = (check: string) => {
+    const go = (sel: string, ask: boolean) => window.requestAnimationFrame(() => {
+      const el = art.current?.querySelector<HTMLElement>(sel);
+      if (!el) return;
+      // the sheet's body scrolls, not the sheet (scrollIntoView would move the sheet itself, leaving a gap under it)
+      const body = el.closest<HTMLElement>(".sheet-body");
+      if (body) body.scrollTo({ top: body.scrollTop + el.getBoundingClientRect().top - body.getBoundingClientRect().top - 8, behavior: "smooth" });
+      else el.scrollIntoView({ block: "start", behavior: "smooth" });
+      // Ask only a check not asked yet: its Part is then its run row alone. Once it has answered, the first button may
+      // be the p rule's "Show anyway" (or a retry), which is the reader's to press, never the Next check's.
+      const part = el.querySelector<HTMLElement>(".plate-check-part");
+      const fresh = part?.childElementCount === 1 && part.firstElementChild?.matches(".cj-actions") ? part.firstElementChild : null;
+      const b = (ask ? fresh : el)?.querySelector<HTMLButtonElement>("button:not([disabled])");
+      b?.focus({ preventScroll: true });
+      if (ask) b?.click();
+    });
+    if (check === "rerun" || check === "runs") return go(".cj-runs", false);
+    if (check === "every") return go(".cj-every", false);
+    setAllOpen(true);
+    go(`[data-check="${check}"]`, true);
+  };
+
+  // Layer 3: every check in the registry (checks.tsx), by the question it asks; one that cannot apply says why before
+  // any click. Each check's Part, by its key; a check the registry has and this page has no Part for says so.
+  const reg = useChecks();
+  const stale = e.stale ? "the data changed since this test ran; run it again first" : null;
+  const parts: Record<string, ReactNode> = {
+    dfbeta: <DfbetaPart e={e} label={label} unit={unit} onKinds={props.onKinds} announce={props.announce} />,
+    jackknife: <JackknifePart e={e} label={label} />,
+    "residual-lisa": <ResidualLisaPart e={e} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />,
+    predictive: <PredictivePart e={e} groups={groups} />,
+    lm: <LmTestsPart e={e} />,
+    lag: <SpatialLagPart e={e} label={label} />,
+    correlogram: <ResidualCorrelogramPart e={e} />,
+    gwr: <GwrPart e={e} label={label} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />,
+    regimes: <RegimesPart e={e} label={label} groups={groups} />,
+    wildboot: <WildBootPart e={e} label={label} />,
+    permutation: <PermutationPart e={e} label={label}
+      groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, name: v.units.find((z) => z.key === g)?.name ?? g }))} />,
+    diagnostics: <DiagnosticsPart e={e} label={label} />,
+    mixed: <MixedPart e={e} label={label} groups={groups} />,
+    logit: <LogitPart e={e} label={label} />,
+    ppml: <PpmlPart e={e} label={label} />,
+    gamma: <GammaPart e={e} label={label} />,
+    tobit: <TobitPart e={e} label={label} />,
+    boxcox: <BoxCoxPart e={e} />,
+    dispersion: <DispersionPart e={e} />,
+    negbin: <NegBinPart e={e} label={label} />,
+    zip: <ZeroInflatedPart e={e} label={label} />,
+    hurdle: <HurdlePart e={e} label={label} />,
+    predictions: <PredictionsPart e={e} label={label} />,
+    spline: <SplinePart e={e} label={label} />,
+    avplot: <AvPlotPart e={e} label={label} />,
+    quantile: <QuantilePart e={e} label={label} />,
+    interaction: <InteractionPart e={e} label={label} />,
+    huber: <HuberPart e={e} label={label} />,
+    sensitivity: <SensitivityPart e={e} label={label} />,
+    dominance: <DominancePart e={e} label={label} />,
+    iv: <IvPart e={e} vars={v} label={label} />,
+    weighted: <WeightedPart e={e} vars={v} label={label} />,
+    lincom: <LincomPart e={e} label={label} />,
+    equivalence: <EquivalencePart e={e} label={label} />,
+    compare: <ComparePart e={e} others={props.others ?? []} label={label} />,
+    joint: <JointPart e={e} label={label} />,
+  };
+  const checks: CheckRow[] = (reg?.checks ?? []).map((c) => ({
+    id: c.key, name: c.name, group: c.group, part: parts[c.key],
+    why: stale ?? checkWhy(reg!, c, { ols, pois, cl }) ?? (parts[c.key] ? null : "this version of the page cannot show it"),
+  }));
+  // A check chosen in the command palette: asked once, as a Next check is, once "All checks" is there.
+  useEffect(() => {
+    const a = props.action;
+    if (reg && a?.check && freshAction(a, "check")) next(a.check);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.action?.n, !!reg]);
 
   return (
-    <article className={`offprint${props.fresh ? " cj-fresh" : ""}`} aria-labelledby="cj-result-title">
-      <p className="kicker">
-        <span className="tag">Test #{e.id}</span><span className="tag">{capitalise(unit?.plural ?? e.unit)}</span>
-        <span className="tag">{pois ? "Poisson" : "OLS"}</span><span className="tag">recorded {when} UTC</span>
-      </p>
+    <article ref={art} className={`offprint plate-card${props.fresh ? " cj-fresh" : ""}`} aria-labelledby="cj-result-title">
       {e.cleared && <p className="note cj-hidden-note">Hidden in the log; still counted in the Benjamini–Hochberg family.</p>}
 
-      <section className="cj-hypothesis" aria-labelledby="cj-hyp-title">
-        <h3 id="cj-hyp-title">Hypothesis, stated before the run</h3>
-        {e.statement ? <p className="cj-statement">{e.statement}</p> : <p className="note">No statement was written.</p>}
-        <dl className="facts">
-          <div><dt>Outcome</dt><dd>{e.y_name}</dd></div>
-          {s.x.map((x) => (
-            <div key={x.key}><dt>Expected sign: {termName(label(x.key), x.tf)}</dt><dd>{signText(x.sign)}</dd></div>
-          ))}
-          {s.c.length > 0 && <div><dt>Controls</dt><dd>{s.c.map((c) => termName(label(c.key), c.tf)).join("; ")}</dd></div>}
-          {s.fe && <div><dt>Fixed effects</dt><dd>{groupName(s.fe)}</dd></div>}
-          {pois && <div><dt>Exposure</dt><dd>{s.exposure ? label(s.exposure) : "none: the count mostly measures how many people live there"}</dd></div>}
-          <div><dt>Standard errors</dt><dd>{seLabel}</dd></div>
-        </dl>
-      </section>
+      <Plate e={e} vars={v} m={props.m} others={props.others ?? [e]} seLine={seLine} groupName={groupName} label={label}
+        onNext={next} onNewTest={() => next("every")} onRuns={() => next("runs")} />
+
+      {!e.error && reg && <AllChecks rows={checks} questions={reg.questions} open={allOpen} onToggle={setAllOpen} />}
 
       {e.error ? (
         <section aria-labelledby="cj-result-title">
-          <h3 id="cj-result-title">Result</h3>
-          <p className="error">Not estimated: {e.error}</p>
+          <h3 id="cj-result-title">The result in full</h3>
           <p className="note">The run is in the log as it is; a test that could not be estimated adds no hypothesis to the
             Benjamini–Hochberg family.</p>
         </section>
       ) : (
         <>
           <section aria-labelledby="cj-result-title">
-            <h3 id="cj-result-title">Result</h3>
+            <h3 id="cj-result-title">The result in full</h3>
+            <dl className="facts plate-facts">
+              {s.c.length > 0 && <div><dt>Controls</dt><dd>{s.c.map((c) => termName(label(c.key), c.tf)).join("; ")}</dd></div>}
+              {s.fe && <div><dt>Fixed effects</dt><dd>{groupName(s.fe)}</dd></div>}
+              {pois && <div><dt>Exposure</dt><dd>{s.exposure ? label(s.exposure) : "none: the count mostly measures how many people live there"}</dd></div>}
+              <div><dt>Standard errors</dt><dd>{seLabel}</dd></div>
+            </dl>
             <ul className="cj-verdicts">
               {xs.map(({ t, j }) => {
                 const g = signVerdict(t);
@@ -153,14 +240,14 @@ export default function ResultCard(props: {
                   <li key={j}>
                     <span className="cj-term">{names[j]}</span>: coefficient {fn(t.b, 4)}{pois ? ` (log rate; rate ratio ${rateRatio(t)})` : ""}, {g.text}.
                     {e.few
-                      ? ` No p-value: ${plural(e.n, unit?.name ?? "unit", unit?.plural)} leave ${e.n - e.k} residual degrees of freedom, fewer than ${v.min_df}.`
+                      ? ` No p-value: ${plural(e.n, unit?.name ?? "unit", unit?.plural)} leave ${e.n - e.k} residual degrees of freedom, fewer than ${v.min_df}. A test without a p joins no Benjamini–Hochberg family.`
                       : <> Headline p = {fp(t.pH)}; adjusted for the {plural(props.m, "distinct hypothesis", "distinct hypotheses")} in the log
                         (Benjamini–Hochberg): <b className="cj-bh">{fp(e.bh?.[j])}</b>.</>}
                   </li>
                 );
               })}
             </ul>
-            <ResultTable e={e} names={names} cls={cls} pois={pois} seLabel={seLabel}><ReadWithCare e={e} /></ResultTable>
+            <ResultTable e={e} names={names} cls={cls} pois={pois} seLabel={seLabel} />
             <dl className="facts cj-sample">
               <div><dt>n</dt><dd className="num">{count(e.n)} {e.n === 1 ? unit?.name : unit?.plural}</dd></div>
               <div><dt>Missing a value, left out</dt><dd className="num">{count(e.nMiss)}</dd></div>
@@ -185,82 +272,17 @@ export default function ResultCard(props: {
           <section aria-labelledby="cj-moran-title">
             <h3 id="cj-moran-title">Spatial check</h3>
             <p className="cj-text">{moranText(e.moran)}</p>
-            {!e.stale && e.spec.model === "ols" && <LmTestsPart e={e} />}
-            {!e.stale && e.spec.model === "ols" && <SpatialLagPart e={e} label={label} />}
-            {!e.stale && <ResidualCorrelogramPart e={e} />}
-            {!e.stale && <ResidualLisaPart e={e} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />}
-            {!e.stale && e.spec.model === "ols" && <GwrPart e={e} label={label} unitPlural={unit?.plural ?? "units"} unit={unit} onKinds={props.onKinds} announce={props.announce} />}
           </section>
-
-          {!e.stale && (
-            <section aria-labelledby="cj-pred-title-h">
-              <h3 id="cj-pred-title-h">The fit, drawn</h3>
-              <PredictionsPart e={e} label={label} />
-              <SplinePart e={e} label={label} />
-              {e.spec.model === "ols" && <AvPlotPart e={e} label={label} />}
-            </section>
-          )}
-
-          {!e.stale && (
-            <section aria-labelledby="cj-coef-title">
-              <h3 id="cj-coef-title">The coefficients, tested further</h3>
-              <LincomPart e={e} label={label} />
-              <EquivalencePart e={e} label={label} />
-              <ComparePart e={e} others={props.others ?? []} label={label} />
-              <JointPart e={e} label={label} />
-              <InteractionPart e={e} label={label} />
-              <IvPart e={e} vars={v} label={label} />
-            </section>
-          )}
-
-          {!e.stale && e.spec.model === "ols" && (
-            <section aria-labelledby="cj-infl-title">
-              <h3 id="cj-infl-title">Influence and prediction</h3>
-              <DfbetaPart e={e} label={label} unit={unit} onKinds={props.onKinds} announce={props.announce} />
-              <PredictivePart e={e}
-                groups={groups} />
-            </section>
-          )}
-
-          {!e.stale && (
-            <section aria-labelledby="cj-diag-title">
-              <h3 id="cj-diag-title">Specification checks</h3>
-              {e.spec.model === "ols" ? <DiagnosticsPart e={e} label={label} /> : <DispersionPart e={e} />}
-              {e.spec.model === "poisson" && <NegBinPart e={e} label={label} />}
-              {e.spec.model === "poisson" && <ZeroInflatedPart e={e} label={label} />}
-              {e.spec.model === "poisson" && <HurdlePart e={e} label={label} />}
-              {e.spec.model === "ols" && <LogitPart e={e} label={label} />}
-              {e.spec.model === "ols" && <HuberPart e={e} label={label} />}
-              {e.spec.model === "ols" && <GammaPart e={e} label={label} />}
-              {e.spec.model === "ols" && <PpmlPart e={e} label={label} />}
-              <WeightedPart e={e} vars={v} label={label} />
-              {(e.spec.model === "ols" || e.spec.se.startsWith("cl_")) && <JackknifePart e={e} label={label} />}
-              {e.spec.model === "ols" && <TobitPart e={e} label={label} />}
-              {e.spec.model === "ols" && <DominancePart e={e} label={label} />}
-              {e.spec.model === "ols" && <QuantilePart e={e} label={label} />}
-              {e.spec.model === "ols" && <BoxCoxPart e={e} />}
-              {e.spec.model === "ols" && <RegimesPart e={e} label={label}
-                groups={groups} />}
-              <MixedPart e={e} label={label} groups={groups} />
-              {e.spec.model === "ols" && e.spec.se.startsWith("cl_") && <WildBootPart e={e} label={label} />}
-              {e.spec.model === "ols" && <PermutationPart e={e} label={label}
-                groups={Object.entries(v.groups).filter(([, us]) => us.includes(e.unit)).map(([g]) => ({ key: g, name: v.units.find((z) => z.key === g)?.name ?? g }))} />}
-            </section>
-          )}
-
-          {!e.stale && e.spec.model === "ols" && (
-            <section aria-labelledby="cj-sens-title">
-              <h3 id="cj-sens-title">An omitted variable</h3>
-              <SensitivityPart e={e} label={label} />
-            </section>
-          )}
 
           <Fragility e={e} names={names} cls={cls} unitName={unit?.name ?? "unit"} groupName={groupName} />
 
           {!e.stale && <>
             <ResidualsSection e={e} unitPlural={unit?.plural ?? "units"} mapped={props.mapped} onMap={props.onMap}
               action={props.action} announce={props.announce} />
-            <EveryUnitSection e={e} vars={v} action={props.action} announce={props.announce} onChanged={props.onChanged} onOpen={props.onOpen} />
+            <section className="plate-newtest" aria-labelledby="plate-newtest-title">
+              <h3 id="plate-newtest-title">New test <span className="muted">a new test: counts in BH</span></h3>
+              <EveryUnitSection e={e} vars={v} action={props.action} announce={props.announce} onChanged={props.onChanged} onOpen={props.onOpen} />
+            </section>
           </>}
         </>
       )}
@@ -362,7 +384,7 @@ function Caveats(props: { e: Entry; unitPlural: string; m: number }) {
       ) : <p className="note">The codebook records no caveat for these variables.</p>}
       <p className="note">These are associations among {props.unitPlural}, not among people: an association here does
         not show why the values go together. The Benjamini–Hochberg adjustment covers the {plural(props.m, "distinct hypothesis", "distinct hypotheses")} in
-        the log, not the maps and tables looked at before the test, so it understates the search behind a test those
+        the log{props.e.few ? " (this test, without a p, joins none)" : ""}, not the maps and tables looked at before the test, so it understates the search behind a test those
         prompted.</p>
     </section>
   );
@@ -427,6 +449,7 @@ function Fragility(props: { e: Entry; names: string[]; cls: boolean; unitName: s
 function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: string) => void; onChanged: () => void }) {
   const { e } = props;
   const [lang, setLang] = useState<Lang>("stata");
+  const [langs, setLangs] = useState<typeof LANGS | null>(null);     // null until the person's order is known
   const [code, setCode] = useState<Partial<Record<Lang, string>>>({});
   const [codeError, setCodeError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -436,13 +459,24 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
     setCodeError(null);
   }, [e.id]);
   useEffect(() => {
-    if (e.stale || code[lang] !== undefined) return;
+    let stop = false;
+    void personLangs().then((ls) => {
+      if (stop) return;
+      setLangs(ls);
+      setLang(ls[0]?.lang ?? "stata");
+    });
+    return () => {
+      stop = true;
+    };
+  }, []);
+  useEffect(() => {
+    if (e.stale || !langs || code[lang] !== undefined) return;
     let stop = false;
     api.code(e.id, lang).then((t) => !stop && setCode((c) => ({ ...c, [lang]: t }))).catch((err) => !stop && setCodeError(String(err.message ?? err)));
     return () => {
       stop = true;
     };
-  }, [e.id, lang, e.stale, code]);
+  }, [e.id, lang, e.stale, code, langs]);
 
   const name = LANGS.find((l) => l.lang === lang)!.name;
   return (
@@ -455,8 +489,15 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
         ) : (
           <>
             <p className="note">Complete and self-contained: the data is inside the code. It ends with Anora's estimates, to compare.</p>
+            {/* Beside the code, never in it: the Stata and R comment is the viewer's, held by the goldens (PLAN_1_0 CONLEYNOTE). */}
+            {(lang === "stata" || lang === "r") && (e.cuts ?? []).length > 0 && (
+              <p className="note cj-conley-note">The comment on Conley standard errors names the centroid columns <code>cent_lat</code> and{" "}
+                <code>cent_lon</code>, which the data in this code does not carry: they are in this level&rsquo;s unit data
+                {e.unit === "hex" ? <> (for hexagons, its <code>lat</code> and <code>lon</code> columns)</> : null}, which
+                &ldquo;Download the data (CSV)&rdquo; under &ldquo;The result in full&rdquo; writes.</p>
+            )}
             <div className="cj-langs" role="group" aria-label="Language">
-              {LANGS.map((l) => (
+              {(langs ?? LANGS).map((l) => (
                 <button key={l.lang} type="button" className="cj-view" aria-pressed={lang === l.lang}
                   onClick={() => {
                     setLang(l.lang);
@@ -484,16 +525,19 @@ function CodeAndRuns(props: { e: Entry; tools: Tools | null; announce: (t: strin
           </>
         )}
       </section>
-      {!e.stale && <Runs e={e} tools={props.tools} announce={props.announce} onChanged={props.onChanged} />}
+      {!e.stale && <Runs e={e} langs={langs ?? LANGS} tools={props.tools} announce={props.announce} onChanged={props.onChanged} />}
     </>
   );
 }
 
 /** Running the code on this machine (POST /api/analyses/{id}/run/{lang}, a job) and its agreement with the log. */
-function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => void; onChanged: () => void }) {
+function Runs(props: { e: Entry; langs: typeof LANGS; tools: Tools | null; announce: (t: string) => void; onChanged: () => void }) {
   const { e, tools } = props;
   const [jobs, setJobs] = useState<Partial<Record<Lang, Job>>>({});
   const [errors, setErrors] = useState<Partial<Record<Lang, string>>>({});
+  // R's missing packages as asked again after an install (null: as /api/tools said), and the install's own state.
+  const [rMissing, setRMissing] = useState<string[] | null>(null);
+  const [install, setInstall] = useState<"ask" | "running" | null>(null);
   const alive = useRef(true);
   useEffect(() => () => {
     alive.current = false;
@@ -503,10 +547,29 @@ function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => v
     if (!tools) return null;
     if (lang === "stata" && !tools.stata.found) return `Stata not found: Anora looked for ${tools.stata.looked.join(", ")}.`;
     if (lang === "r" && !tools.r.found) return `Rscript not found: Anora looked for ${tools.r.looked.join(", ")}.`;
-    if (lang === "r" && tools.r.missing?.length) return `R package(s) missing: ${tools.r.missing.join(", ")} (not installed for ${tools.r.path}).`;
+    if (lang === "r" && (rMissing ?? tools.r.missing)?.length) {   // as runlocal.r_refusal says it (PLAN_1_0 A13)
+      const m = (rMissing ?? tools.r.missing)!, q = m.map((p) => JSON.stringify(p));
+      return `R is missing ${m.join(", ")}. Anora installs nothing without your yes. To install ${m.length > 1 ? "them" : "it"} yourself, run in R: install.packages(${m.length > 1 ? `c(${q.join(", ")})` : q[0]})`;
+    }
     if (lang === "python" && tools.python.missing.length) return `Python module(s) missing: ${tools.python.missing.join(", ")} (for ${tools.python.path}).`;
     return null;
   };
+
+  /** After a yes: R installs the missing packages (only sandwich and lmtest), a line of the network ledger. */
+  async function installR() {
+    const m = rMissing ?? tools?.r.missing ?? [];
+    setInstall("running");
+    props.announce(`Installing ${m.join(", ")} in R.`);
+    try {
+      const got = await ledgerApi.installR(m);
+      setRMissing(got.missing);
+      props.announce(got.missing.length ? `R still lacks ${got.missing.join(", ")}.` : `R has ${m.join(", ")} now.`);
+      if (got.missing.length) setErrors((x) => ({ ...x, r: `R did not install ${got.missing.join(", ")}:\n${got.log_tail}` }));
+    } catch (err) {
+      setErrors((x) => ({ ...x, r: (err as Error).message }));
+    }
+    setInstall(null);
+  }
 
   async function run(lang: Lang, name: string) {
     setErrors((x) => ({ ...x, [lang]: undefined }));
@@ -517,8 +580,10 @@ function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => v
       if (!done) return;
       if (done.state === "failed") setErrors((x) => ({ ...x, [lang]: done.error ?? "the run failed" }));
       const r = done.result as RunResult | null;
-      props.announce(r?.ok ? `${name} agrees to 1e-6.` : `${name}: ${r?.error ?? "the estimates differ"}.`);
-      toast(r?.ok ? `Test #${e.id}: ${name} agrees to 1e-6` : `Test #${e.id}: ${name} ${r?.error ? "did not finish" : "differs"}`, !!r?.ok);
+      // A number near zero may agree only by the absolute floor (runlocal.agree): said so, as the run's line says it.
+      const agrees = (r as (RunResult & { floor?: string[] }) | null)?.floor?.length ? "agrees to 1e-6, or 1e-12 absolute near zero" : "agrees to 1e-6";
+      props.announce(r?.ok ? `${name} ${agrees}.` : `${name}: ${r?.error ?? "the estimates differ"}.`);
+      toast(r?.ok ? `Test #${e.id}: ${name} ${agrees}` : `Test #${e.id}: ${name} ${r?.error ? "did not finish" : "differs"}`, !!r?.ok);
       setJobs((x) => ({ ...x, [lang]: undefined }));
       props.onChanged();
     } catch (err) {
@@ -531,7 +596,7 @@ function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => v
       <h3 id="cj-runs-title">Run it on this computer</h3>
       <p className="note">Runs the code above in Stata, R or Python here, in the background, one run at a time, with a
         limit of {tools?.timeout ?? 300} s, and compares every named coefficient and standard error with this result.</p>
-      {LANGS.map(({ lang, name }) => {
+      {props.langs.map(({ lang, name }) => {
         const j = jobs[lang];
         const busy = j && (j.state === "queued" || j.state === "running");
         const why = missing(lang);
@@ -547,6 +612,19 @@ function Runs(props: { e: Entry; tools: Tools | null; announce: (t: string) => v
             </div>
             {busy && <div className="progress" aria-hidden="true" />}
             {why && <p className="note">{why}</p>}
+            {lang === "r" && why && (rMissing ?? tools?.r.missing)?.length ? (install === "ask" ? (
+              <div className="cj-ask" role="alert">
+                <p>R will download {(rMissing ?? tools!.r.missing)!.join(" and ")} from its package repository (CRAN, unless
+                  R is set to another) and install them for your user. The install is listed in Settings, Network.</p>
+                <div className="cj-actions">
+                  <button type="button" className="btn btn-small btn-primary" onClick={() => void installR()}>Yes, install them</button>
+                  <button type="button" className="btn btn-small" onClick={() => setInstall(null)}>No</button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className="btn btn-small" disabled={install === "running"} onClick={() => setInstall("ask")}>
+                {install === "running" ? "Installing in R…" : `Install ${(rMissing ?? tools!.r.missing)!.join(", ")} in R…`}</button>
+            )) : null}
             {errors[lang] && <Failure text={capitalise(errors[lang]!)} />}
             {res && !busy && <RunTable r={res} name={name} />}
           </div>
@@ -567,12 +645,15 @@ function RunTable(props: { r: RunResult; name: string }) {
     );
   }
   const rel = (x: Num) => (num(x) === null ? "missing" : num(x)!.toExponential(1).replace("e-", "e−"));
+  // Numbers that agreed only by the server's absolute floor (runlocal.agree: a value near zero), named as it names them.
+  const floor = (r as RunResult & { floor?: string[] }).floor ?? [];
+  const floorText = floor.length ? `${floor.join(", ")} agree${floor.length === 1 ? "s" : ""} within 1e−12 absolute; ` : "";
   return (
     <div className="cj-run-result">
       <p className={r.ok ? "cj-agrees" : "error"}>
         {r.ok && <Check size={15} aria-hidden="true" style={{ alignSelf: "center", flex: "none" }} />}
         {r.ok
-          ? `${props.name} agrees to ${r.tolerance.toExponential(0)} (largest relative difference ${rel(r.worst ?? null)}; N = ${r.n}; ${r.seconds} s).`
+          ? `${props.name} agrees to ${r.tolerance.toExponential(0)} (largest relative difference ${rel(r.worst ?? null)}; ${floorText}N = ${r.n}; ${r.seconds} s).`
           : `${props.name} differs: ${(r.problems ?? []).join("; ")}.`}
       </p>
       <div className="cj-table-wrap" tabIndex={0} role="region" aria-label={`${props.name} against this result`}>
@@ -587,7 +668,8 @@ function RunTable(props: { r: RunResult; name: string }) {
           </tbody>
         </table>
       </div>
-      <p className="note">Run {r.ran.replace("T", " ").replace("Z", " UTC")} with {r.program ?? props.name}.</p>
+      <p className="note">Run {r.ran.replace("T", " ").replace("Z", " UTC")} with {typeof r.program === "string" || !r.program ? r.program ?? props.name
+        : [r.program.name, r.program.edition, r.program.version].filter(Boolean).join(" ")}.</p>
     </div>
   );
 }

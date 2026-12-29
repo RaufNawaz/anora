@@ -1,6 +1,6 @@
 // The data browser's one call (GET /api/explore/rows, src/anora/analysis/browse.py). Kept out of api.ts so the
 // parallel workbench builds do not edit the same lines (docs/PLAN_WORKBENCH_CONTRACT.md).
-import { get } from "./api";
+import { apiUrl, get } from "./api";
 
 /** One column of a page: a variable at the unit. A blinded one's values are all null. */
 export interface BrowseColumn { key: string; label: string; dataset: string | null; measure: string; blinded: boolean }
@@ -23,5 +23,5 @@ export function rows(b: BrowseQuery): Promise<BrowsePage> {
   if (b.dataset) p.set("dataset", b.dataset);
   if (b.sort) p.set("sort", b.sort);
   if (b.desc) p.set("desc", "1");
-  return get<BrowsePage>(`/api/explore/rows?${p}`);
+  return get<BrowsePage>(apiUrl(`/api/explore/rows?${p}`));
 }

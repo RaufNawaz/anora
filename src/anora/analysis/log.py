@@ -11,13 +11,20 @@ Format v2 (3 December 2026) is a hash chain, appended to and never rewritten:
     {"format":"anora-log","v":2,"created":...,"by":...,"prev":"000…0","hash":...}     the header
     {"type":"test","id":"rauf-1","by":"rauf","dataId":<14 hex>,"dataIdFull":<64 hex>,...,"prev":...,"hash":...}
     {"type":"event","event":"hide","of":"rauf-1","hidden":true,"ts":...,"by":...,"prev":...,"hash":...}
+    {"type":"event","event":"anchored","anchor":<hash>,"lines":15,"how":"git","commit":...,...}  anora.analysis.anchor
+    {"type":"event","event":"check-viewed","of":"rauf-1","check":...,"params":...,"sha256":...}  analysis.checkview
 
 Each line is canonical JSON (sorted keys, compact) with its SHA-256 appended last as "hash"; "prev" is
 the previous line's hash (anora.analysis.verify_log checks the chain). A new test's id is
-"<author>-<n>" (anora.author), n counting that author's tests, so co-authors never collide; the integer
-ids of a converted v1 log stay as they were. read_log folds the events into each test's view
+"<author>-<n>" (anora.author), or "<initials>-<n>" once the person has set initials (anora.userconf), n counting
+that author's tests, so co-authors never collide; logged ids never change, and the integer ids of a converted v1
+log stay as they were. read_log folds the events into each test's view
 ("cleared": true while hidden, as the viewer named it). A v1 log (one entry per line, hiding written
 into the entry) is still read; any write upgrades it first, keeping it as analyses/log.v1.jsonl.
+
+A merged log (anora.analysis.merge; PLAN_1_0 MERGE) holds both branches' lines unchanged and a merge line,
+{"type":"event","event":"merge","parents":[...],"base":...,"aliases":{<line hash>: <id>},...}; read_lines reads a
+test a merge gave an alias under that id (its logged id as "aliasOf"); verify_log v3 checks the two parents.
 """
 from __future__ import annotations
 
@@ -28,13 +35,14 @@ import os
 import re
 import shutil
 import threading
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 
 from anora.analysis.verify_log import ZERO, seal
-from anora.author import author
+from anora.author import author, prefix
 from anora.stats.context import Context
 from anora.stats.run import bh, run_spec, valid_spec
 
@@ -47,10 +55,67 @@ _LINE_ONLY = ("type", "prev", "hash")          # a line's own fields, not the te
 # An id as a URL or the command line gives it: a v1 integer or "<author>-<n>" (also a safe file name).
 _ID = re.compile(r"[0-9]+|[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]+")
 # One writer at a time: two appends must not chain to the same line, and two queues logging at once
-# must not take the same id. Re-entrant: run_and_log holds it around append.
-# shortcut: a thread lock, so two processes (the server and a script) writing at the same moment
-# could fork the chain, which verify then reports; a lock file if that ever happens in practice.
+# must not take the same id. Re-entrant: run_and_log holds it around append. writing(project) holds this
+# thread lock and, across processes (the server and a script writing at the same moment), the project's
+# build/log.lock (PLAN_1_0 F11); build/ is in the project's .gitignore.
 _WRITE = threading.RLock()
+LOCK = Path("build") / "log.lock"
+_held: dict[str, tuple[int, object]] = {}   # project folder -> (depth, open lock file); read and written under _WRITE
+
+
+def _lock_file(f) -> None:
+    """Block until this process holds the whole-file lock on f (flock on macOS and Linux, msvcrt on Windows)."""
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        while True:
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)   # retries for 10 s, then OSError: wait again
+                return
+            except OSError:
+                continue
+    import fcntl
+    fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+
+
+def _unlock_file(f) -> None:
+    """Release _lock_file's lock."""
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def writing(project_dir):
+    """Hold the log's writer lock: _WRITE in this process and build/log.lock across processes. Re-entrant."""
+    with _WRITE:
+        key = str(Path(project_dir).resolve())
+        depth, f = _held.get(key, (0, None))
+        if depth == 0:
+            path = Path(project_dir) / LOCK
+            path.parent.mkdir(parents=True, exist_ok=True)
+            f = path.open("a+b")
+            try:
+                _lock_file(f)
+            except BaseException:
+                f.close()
+                raise
+        _held[key] = (depth + 1, f)
+        try:
+            yield
+        finally:
+            if depth == 0:
+                del _held[key]
+                try:
+                    _unlock_file(f)
+                finally:
+                    f.close()
+            else:
+                _held[key] = (depth, f)
 
 
 def entry_of(spec: dict, res: dict, id_, ts: str, data_id: str | None, maup_of=None, ctx=None) -> dict:
@@ -139,14 +204,37 @@ def _sealed(objs: list[dict], prev: str) -> str:
     return "".join(out)
 
 
+def build() -> dict:
+    """This build of Anora: {"version", "commit", "lock"}; commit and lock (HEAD's 40 hex and uv.lock's SHA-256)
+    come from anora/_build.py, which tools/release/write_build.py writes for a release, and are None from a checkout."""
+    from anora import __version__
+    try:
+        from anora import _build  # type: ignore[attr-defined]
+    except ImportError:
+        _build = None
+    return {"version": __version__, "commit": getattr(_build, "COMMIT", None), "lock": getattr(_build, "LOCK", None)}
+
+
+def _opened_by(raw: list[dict], project_dir) -> list[dict]:
+    """[an "opened-by" event] when the log's last one names another build than this (or there is none), else []:
+    the first line a build appends says which build wrote from there on (PLAN_1_0 A12). Opening, reading or
+    verifying a project writes nothing."""
+    me = build()
+    last = next((o for o in reversed(raw) if o.get("type") == "event" and o.get("event") == "opened-by"), None)
+    if last is not None and all(last.get(k) == v for k, v in me.items()):
+        return []
+    return [{"type": "event", "event": "opened-by", **me, "ts": _now(), "by": author(project_dir)}]
+
+
 def _append_lines(project_dir, objs: list[dict]) -> Path:
-    """Chain objs onto the end of the log (a v2 log, or none yet: then the header first). The caller
-    holds _WRITE."""
+    """Chain objs onto the end of the log (a v2 log, or none yet: then the header first), after an "opened-by"
+    event when this build has not written to it before. The caller holds writing(project_dir)."""
     path = Path(project_dir) / LOG
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = _raw(path)
     if raw and not _is_v2(raw):
         raise ValueError(f"{path} is a v1 log; upgrade it first")
+    objs = [*_opened_by(raw, project_dir), *objs]
     if not raw:
         objs = [_header(project_dir), *objs]
     prev = str(raw[-1].get("hash") or "") if raw else ZERO
@@ -161,13 +249,25 @@ def _append_lines(project_dir, objs: list[dict]) -> Path:
     return path
 
 
+def begin(project_dir, **header) -> Path:
+    """Start a log whose header carries extra fields (`anora demo`'s "note": generated, no person did these
+    steps). ValueError when the project already has a log. Returns the log's path."""
+    path = Path(project_dir) / LOG
+    with writing(project_dir):
+        if _raw(path):
+            raise ValueError(f"{path} already holds a log")
+        from anora import project as proj
+        proj.write_text(path, _sealed([_header(project_dir, **header)], ZERO))      # whole or absent
+    return path
+
+
 def upgrade(project_dir) -> dict:
     """Convert a v1 log to v2 in place, after copying it to analyses/log.v1.jsonl (or log.v1-2.jsonl,
     ... when that exists). Each entry becomes a test line with its id unchanged, a hidden one also a
     hide event. Returns {upgraded, tests, hidden, backup}; upgraded is False when there is nothing to
     convert (no log, or already v2)."""
     path = Path(project_dir) / LOG
-    with _WRITE:
+    with writing(project_dir):
         raw = _raw(path)
         if not raw or _is_v2(raw):
             return {"upgraded": False, "tests": sum(1 for o in raw if o.get("type") == "test"), "hidden": 0,
@@ -192,9 +292,8 @@ def upgrade(project_dir) -> dict:
                 objs.append({"type": "event", "event": "hide", "of": e.get("id"), "hidden": True, "ts": now,
                              "by": by, "upgraded": True})
         # Write aside and swap in: a crash mid-write leaves the v1 log whole.
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(_sealed(objs, ZERO), encoding="utf-8", newline="\n")
-        os.replace(tmp, path)
+        from anora import project as proj
+        proj.write_text(path, _sealed(objs, ZERO))
     return {"upgraded": True, "tests": len(raw), "hidden": hidden, "backup": backup}
 
 
@@ -207,7 +306,7 @@ def _writable(project_dir) -> None:
 def append(project_dir, entry: dict) -> Path:
     """Add one test to analyses/log.jsonl (created if needed), as given, with `by` when it has none.
     Returns the log's path."""
-    with _WRITE:
+    with writing(project_dir):
         _writable(project_dir)
         e = {k: v for k, v in entry.items() if k not in _LINE_ONLY}
         return _append_lines(project_dir, [{"type": "test", **e, "by": e.get("by") or author(project_dir)}])
@@ -217,7 +316,7 @@ def set_hidden(project_dir, id_, hidden: bool = True) -> dict:
     """Hide one test (the viewer's "cleared") or show it again, by appending an event, and return its
     view. The test stays in the log and in the Benjamini-Hochberg family either way. KeyError when
     there is no such id."""
-    with _WRITE:
+    with writing(project_dir):
         _writable(project_dir)
         hit = next((e for e in read_log(project_dir) if e.get("id") == id_), None)
         if hit is None:
@@ -234,7 +333,7 @@ def set_hidden(project_dir, id_, hidden: bool = True) -> dict:
 def append_event(project_dir, event: dict) -> dict:
     """Chain one event line ({"event": name, ...}, with ts and by added) onto the log and return it as
     written, its line hash included. read_log ignores events other than "hide"."""
-    with _WRITE:
+    with writing(project_dir):
         _writable(project_dir)
         obj = {"type": "event", **event, "ts": _now(), "by": author(project_dir)}
         path = _append_lines(project_dir, [obj])
@@ -254,18 +353,60 @@ def read_log(project_dir) -> list[dict]:
 
 def read_log_file(path) -> list[dict]:
     """read_log of a log file anywhere (a replication package's results/log.jsonl)."""
-    raw = _raw(Path(path))
+    return read_lines(_raw(Path(path)))
+
+
+def aliases(raw: list[dict]) -> dict[str, str]:
+    """{line hash: the id that line's test (or its event's "of") is read as}: the aliases merge lines record when
+    two branches logged the same id (anora.analysis.merge); a later merge line's alias wins. {} for a log never
+    merged."""
+    out: dict[str, str] = {}
+    for o in raw:
+        if o.get("type") == "event" and o.get("event") == "merge":
+            out.update(o.get("aliases") or {})
+    return out
+
+
+def along(raw: list[dict], step, start=None) -> list:
+    """step folded over a log's lines as stored, each line's state carried along its own ancestry (its prev, a
+    merge line's two parents) rather than line order: in a merged log a line of theirs does not see what only ours
+    logged before it (a plan seal, an open round). The state after each line, step(the state before it, the line);
+    before a merge line, its first parent's state, or its second's when the first's is still the base's. A log
+    never merged is folded in line order."""
+    after: dict = {}
+    out, state = [], start
+    for o in raw:
+        if o.get("type") == "event" and o.get("event") == "merge":
+            a, b = (after.get(h, start) for h in [*(o.get("parents") or []), None, None][:2])
+            state = b if a == after.get(o.get("base"), start) else a
+        elif o.get("prev") in after:
+            state = after[o["prev"]]
+        elif o.get("prev") == ZERO:                     # a header: nothing before it
+            state = start
+        state = step(state, o)
+        if o.get("hash"):
+            after[o["hash"]] = state
+        out.append(state)
+    return out
+
+
+def read_lines(raw: list[dict]) -> list[dict]:
+    """read_log of a log's lines as stored (_raw's list), each test under its alias when a merge gave it one
+    (its logged id kept as "aliasOf")."""
     if not _is_v2(raw):
         return [_decode(e) for e in raw]
     views: list[dict] = []
     by_id: dict = {}
+    alias = aliases(raw)
     for o in raw[1:]:  # raw[0] is the header
         if o.get("type") == "test":
             v = _decode({k: x for k, x in o.items() if k not in _LINE_ONLY})
+            if o.get("hash") in alias:
+                v = {**v, "id": alias[o["hash"]], "aliasOf": v.get("id")}
             views.append(v)
             by_id[json.dumps(v.get("id"))] = v          # 1 and "1" are different ids
         elif o.get("type") == "event" and o.get("event") == "hide":
-            hit = by_id.get(json.dumps(o.get("of")))
+            hit = by_id.get(json.dumps(alias.get(o.get("hash"), o.get("of"))))
             if hit is not None and o.get("hidden"):
                 hit["cleared"] = True
             elif hit is not None:
@@ -331,12 +472,14 @@ def data_id(project_dir, keys) -> str:
     return data_id_full(project_dir, keys)[:14]
 
 
-def _next_id(log: list[dict], who: str) -> str:
-    """"<who>-<n>", n one more than who's highest so far (another author's ids never count)."""
-    pre = who + "-"
-    n = [int(i[len(pre):]) for e in log if isinstance(i := e.get("id"), str) and i.startswith(pre)
-         and i[len(pre):].isdigit()]
-    return f"{who}-{max(n, default=0) + 1}"
+def _next_id(log: list[dict], who: str, prefix: str | None = None) -> str:
+    """"<prefix>-<n>" (prefix: who, or who's initials, anora.author.prefix), n one more than the highest of who's
+    ids with that prefix or by who (another author's ids never count; with no initials, today's ids exactly)."""
+    pre = (prefix or who) + "-"
+    n = [int(i[len(pre):]) if i.startswith(pre) and i[len(pre):].isdigit() else int(i.rsplit("-", 1)[1]) for e in log
+         if isinstance(i := e.get("id"), str) and (i.startswith(pre) and i[len(pre):].isdigit()
+                                                  or e.get("by") == who and i.rsplit("-", 1)[-1].isdigit())]
+    return f"{pre}{max(n, default=0) + 1}"
 
 
 def units_path(project_dir, id_) -> Path:
@@ -351,10 +494,8 @@ def write_units(project_dir, id_, ctx: Context, unit: str, hidden: dict) -> dict
     # hidden["idx"] are the table rows the fit used, in the order of y, fitted and resid.
     out = {"id": id_, "unit": unit, "ids": [ids[int(f)] for f in hidden["idx"]],
            "y": hidden["y"], "fitted": hidden["fitted"], "resid": hidden["resid"]}
-    p = units_path(project_dir, id_)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(_plain(out), separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8",
-                 newline="\n")
+    from anora import project as proj
+    proj.write_text(units_path(project_dir, id_), json.dumps(_plain(out), separators=(",", ":"), allow_nan=False) + "\n")
     return out
 
 
@@ -370,16 +511,20 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, m
     msg = valid_spec(ctx, spec)
     if msg is not None:
         return {"refused": msg}
-    # A re-run at another unit skips the correlations and the fragility refits, as the viewer's record.
-    res = run_spec(ctx, spec, spec["unit"], maup_of is None)
+    # A re-run at another unit skips the correlations and the fragility refits, as the viewer's record. Where the
+    # boundaries may not travel the result names units by id (decision 16, anora.analysis.unit_names).
+    from anora.analysis import unit_names
+    run_ctx = ctx if unit_names.travel(project_dir) else unit_names.ids_context(ctx)
+    res = run_spec(run_ctx, spec, spec["unit"], maup_of is None)
     used = [v["key"] for v in [spec["y"], *spec["x"], *spec["c"]]] + list(spec.get("composite") or [])
     if spec.get("exposure"):
         used.append(spec["exposure"])
     full = data_id_full(project_dir, [ctx.variables[k].layer or k for k in used if k != "composite"])
     ts = now or _now()
     who = author(project_dir)
-    with _WRITE:  # the next id and its append in one step, so no other writer takes the same id
-        e = {**entry_of(spec, res, _next_id(read_log(project_dir), who), ts, full[:14], maup_of, info),
+    with writing(project_dir):  # the next id and its append in one step, so no other writer takes the same id
+        log = read_log(project_dir)
+        e = {**entry_of(spec, res, _next_id(log, who, prefix(log, who)), ts, full[:14], maup_of, info),
              "dataIdFull": full, "by": who, **({"via": via} if via else {})}
         append(project_dir, e)
     if "_" in res:
@@ -387,3 +532,52 @@ def run_and_log(project_dir, ctx: Context, spec: dict, now: str | None = None, m
     from anora.workbench.conjecture import logged
     logged(project_dir, ctx, e)         # code/conjectures/<id>, once the project has a code language
     return e
+
+
+class RepairRefused(ValueError):
+    """`anora log repair` found damage it does not mend: an edited line, or one before the last."""
+
+
+def repair(project_dir) -> dict:
+    """Move a torn last line (a crash mid-write: no hash, often no closing brace) to analyses/log.torn-<date>.jsonl
+    (log.torn-<date>-2.jsonl, ... when that exists) and cut it from the log, every line before it kept byte for byte
+    (PLAN_1_0 LOG-REPAIR). {moved: the file or None when the chain is intact, lines: the lines kept, torn: bytes
+    moved}. RepairRefused, nothing moved, when a line before the last does not verify or the last is whole but does
+    not verify (edited, not torn): those are restored from the last commit."""
+    from anora.analysis.verify_log import _SEALED, check
+    path = Path(project_dir) / LOG
+    with writing(project_dir):
+        data = path.read_bytes() if path.is_file() else b""
+        rows = data.split(b"\n")
+        last = max((i for i, r in enumerate(rows) if r.strip()), default=None)
+        if last is None:
+            return {"moved": None, "lines": 0, "torn": 0}
+        head = [r.decode("utf-8") for r in rows[:last]]
+        tail = rows[last].rstrip(b"\r").decode("utf-8", errors="replace")
+        n = sum(1 for r in head if r.strip())
+        fix = ("anora log repair moves only a torn last line: restore the log from the last commit (`git checkout -- "
+               f"{LOG.as_posix()}`), then merge again with the driver")
+        if n:
+            ok, out = check(head)
+            if not ok:
+                raise RepairRefused(f"the log is {out[0]}, before its last line; {fix}")
+        whole = _SEALED.fullmatch(tail) is not None
+        if whole:
+            ok, out = check([*head, tail])
+            if ok:
+                return {"moved": None, "lines": n + 1, "torn": 0}
+            raise RepairRefused(f"line {last + 1}, the last, is a whole line that does not verify "
+                                f"({out[0].split(': ', 1)[-1]}): it was edited, not torn; {fix}")
+        day = datetime.now(UTC).strftime("%Y-%m-%d")
+        dest, k = path.with_name(f"log.torn-{day}.jsonl"), 1
+        while dest.exists():
+            k += 1
+            dest = path.with_name(f"log.torn-{day}-{k}.jsonl")
+        with dest.open("xb") as f:          # the torn bytes kept first, then cut from the log
+            f.write(rows[last].rstrip(b"\r") + b"\n")
+            f.flush()
+            os.fsync(f.fileno())
+        keep = sum(len(r) + 1 for r in rows[:last])
+        with path.open("r+b") as f:
+            f.truncate(keep)
+    return {"moved": dest, "lines": n, "torn": len(rows[last].rstrip(b"\r"))}

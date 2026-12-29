@@ -106,7 +106,7 @@ def test_new_creates_the_project(made):
         assert (folder / rel).is_file(), rel
     for rel in ("build/sources", "build/frame", "checks"):
         assert (folder / rel).is_dir(), rel
-    assert (folder / ".gitignore").read_bytes() == b"build/\n"
+    assert (folder / ".gitignore").read_bytes() == b"build/\n.*.anora-tmp\n"
     p = proj.load(folder)
     assert (p.country, p.country_name, p.provider, p.h3_res, p.h3_parent_res) == ("XXX", "Testland", "local", 5, 4)
     assert p.level_names == {0: "country", 1: "province", 2: "district"}

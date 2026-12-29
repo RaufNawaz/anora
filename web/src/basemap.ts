@@ -1,15 +1,20 @@
 // The basemap, as MapView uses it.
 //
-// The basemap is OpenFreeMap (Positron in the light theme, Dark in the dark theme; no key). Both
-// styles are fetched when this module loads, in parallel with the app's first request, each with
-// a time limit. The map is built on the theme's style if it arrives within STYLE_WAIT_MS of that,
-// else on a plain background in the theme's colour, and the basemap is put in later. If a style
-// cannot be fetched the map stays on the plain background and everything else still works,
-// because the frame comes from the local server and nothing else needs the network. The fetched
+// By default the basemap is bundled with Anora (decision 11): Natural Earth's land, lakes and ice at
+// 1:50m, three GeoJSON files served by Anora itself from /basemap/ (web/public/basemap, pinned in its
+// SOURCE.md), drawn in the theme's --map-* tokens with no names, so the default map asks no other
+// computer for anything (`bundledParts`). "None" in Settings, or the bundled files missing, draws the
+// plain map (`plainParts`): a faint graticule and the coast in heavier ink on the land colour, with
+// "Basemap: none" in the map's footer (MapView's attribution strip), never a pill.
+//
+// OpenFreeMap (Positron in the light theme, Dark in the dark theme; no key) is an opt-in in Settings
+// ("basemapSource"), because every tile request shows tiles.openfreemap.org the area on screen. Only
+// when it is chosen are its styles fetched, each with a time limit. The map is built on the theme's
+// style if it arrives within STYLE_WAIT_MS, else on the bundled basemap, and OpenFreeMap is put in
+// later. If a style cannot be fetched the map stays on the bundled basemap and says so in the footer. The fetched
 // style is edited before use (see `restrain`): roads, buildings, airports and every border the
-// basemap draws are hidden, country names are faded, and both styles' land, water, land cover
-// and labels take the theme's colours (the --map-* tokens), so the frame is the strongest thing
-// on the map.
+// basemap draws are hidden, country names are faded, and both styles' land, water, land cover and
+// labels take the theme's colours (the --map-* tokens), so the frame is the strongest thing on the map.
 //
 // The basemap is never replaced with setStyle: that would discard the frame's sources and parse
 // every level's GeoJSON again, leaving no frame on screen meanwhile. A theme switch (or the late
@@ -17,6 +22,15 @@
 // styles share their sources, sprite and glyphs, so the tiles stay and the frame is never touched.
 import type { LayerSpecification, Map as MlMap, SourceSpecification, StyleSpecification } from "maplibre-gl";
 import type { Theme } from "./theme";
+import { shown } from "./settingsStore";
+import { countRequest, pagePermitsOpenFreeMap } from "./ledger";
+
+/** Where the basemap comes from: bundled with Anora (the default), OpenFreeMap (an opt-in), or none (the plain map). */
+export type BasemapSource = "bundled" | "openfreemap" | "none";
+/** The basemap the person chose in Settings (in safe mode, the bundled one). */
+export function chosenSource(): BasemapSource {
+  return shown().basemapSource;
+}
 
 /** OpenFreeMap's style per theme: fetched once each by loadBasemap. */
 export const BASEMAP_URLS: Record<Theme, string> = {
@@ -29,7 +43,7 @@ export const BASEMAP_URLS: Record<Theme, string> = {
 export const BASEMAP_SOURCE = "openmaptiles";
 const STYLE_TIMEOUT_MS = 8000;
 /** The map waits this long (from this module's load) for the basemap style before it starts on
- * the plain background. */
+ * the bundled basemap. */
 export const STYLE_WAIT_MS = 1000;
 
 /** The invisible layers MapView's frame goes between: the basemap's land, water and borders go
@@ -48,10 +62,16 @@ export function loadBasemap(theme: Theme): Promise<StyleSpecification | null> {
   const asked = styleRequests[theme];
   if (asked) return asked;
   const req = (async () => {
+    // Until the page knows its Content-Security-Policy allows the host, nothing is asked; when it does not, a failure,
+    // as if it could not be reached, without asking (ledger.ts reloads the page once the server permits it).
+    if (!(await pagePermitsOpenFreeMap())) {
+      styleCache[theme] = "failed";
+      return null;
+    }
     const ctl = new AbortController();
     const timer = window.setTimeout(() => ctl.abort(), STYLE_TIMEOUT_MS);
     try {
-      const r = await fetch(BASEMAP_URLS[theme], { signal: ctl.signal });
+      const r = await fetch(countRequest(BASEMAP_URLS[theme]).url, { signal: ctl.signal });
       if (!r.ok) throw new Error(String(r.status));
       const style = (await r.json()) as StyleSpecification;
       styleCache[theme] = style;
@@ -69,9 +89,9 @@ export function loadBasemap(theme: Theme): Promise<StyleSpecification | null> {
   return req;
 }
 
-// Both styles, now: the first one is needed before the map can draw, the other on a theme switch.
-loadBasemap("light");
-loadBasemap("dark");
+// When OpenFreeMap is chosen, both styles now: the first is needed before the map can draw, the
+// other on a theme switch. Otherwise nothing is fetched.
+if (chosenSource() === "openfreemap") for (const t of ["light", "dark"] as const) loadBasemap(t);
 
 /** Positron's layer for the names of seas and lakes, also given to the dark style. */
 const WATER_POINT_LABEL = "water_name_point_label";
@@ -98,7 +118,7 @@ export function marker(id: string): LayerSpecification {
 /** A basemap as the map uses it: its layers split at the place labels, which go above the frame's
  * fill and the hexagons, and everything else, which goes under them. */
 export interface BasemapParts {
-  kind: "style" | "plain";
+  kind: "style" | "bundled" | "plain";
   theme: Theme;
   sources: Record<string, SourceSpecification>;
   sprite?: StyleSpecification["sprite"];
@@ -183,12 +203,58 @@ export function restrain(raw: StyleSpecification, theme: Theme): BasemapParts {
   };
 }
 
-/** The basemap without tiles: one background in --map-plain, used offline or until the style arrives. */
-export function plainParts(theme: Theme): BasemapParts {
+/** The bundled Natural Earth files, served by Anora itself (web/public/basemap). */
+const BUNDLED = ["land", "lakes", "ice"] as const;
+/** Natural Earth is public domain; the credit is shown all the same, as the attribution line. */
+export const BUNDLED_CREDIT = "Natural Earth";
+
+/** The basemap bundled with Anora: water as the background, then land, ice and lakes from Natural
+ * Earth, each in its --map-* token; no labels, so no font is needed. */
+export function bundledParts(theme: Theme): BasemapParts {
+  const sources: Record<string, SourceSpecification> = {};
+  for (const name of BUNDLED) {
+    // An absolute address: MapLibre's worker resolves a relative one against its own (blob) URL.
+    const data = new URL(`basemap/${name}.geojson`, document.baseURI).href;
+    sources[`anora-ne-${name}`] = name === "land" ? { type: "geojson", data, attribution: BUNDLED_CREDIT } : { type: "geojson", data };
+  }
+  const fill = (name: (typeof BUNDLED)[number], token: string, fallback: string): LayerSpecification => (
+    { id: `anora-ne-${name}`, type: "fill", source: `anora-ne-${name}`, paint: { "fill-color": cssVar(token) || fallback } });
   return {
-    kind: "plain", theme, sources: {}, hidden: [], above: [],
-    below: [{ id: "plain", type: "background", paint: { "background-color": cssVar("--map-plain") || "#eeeae0" } }],
+    kind: "bundled", theme, sources, hidden: [], above: [],
+    below: [
+      { id: "anora-ne-water", type: "background", paint: { "background-color": cssVar("--map-water") || "#d6dde6" } },
+      fill("land", "--map-plain", "#f3f4f6"), fill("ice", "--map-ice", "#fafbfc"), fill("lakes", "--map-water", "#d6dde6"),
+    ],
   };
+}
+
+/** Meridians and parallels every 10 degrees (straight lines in Web Mercator), for the plain map. */
+function graticule(): GeoJSON.FeatureCollection {
+  const line = (coordinates: [number, number][]): GeoJSON.Feature => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } });
+  const features: GeoJSON.Feature[] = [];
+  for (let x = -180; x <= 180; x += 10) features.push(line([[x, -80], [x, 0], [x, 80]]));
+  for (let y = -80; y <= 80; y += 10) features.push(line([[-180, y], [-90, y], [0, y], [90, y], [180, y]]));
+  return { type: "FeatureCollection", features };
+}
+
+/** The plain map, when no basemap draws ("None" chosen, or the bundled files missing): the land colour
+ * as the background, a faint graticule, and the coast (the outline of the bundled land) in heavier ink,
+ * unless the bundled files are missing (`coast` false: then neither drawn nor credited). */
+export function plainParts(theme: Theme, coast = true): BasemapParts {
+  const ink = cssVar("--map-line") || "#2a2f37";
+  const parts: BasemapParts = {
+    kind: "plain", theme, hidden: [], above: [],
+    sources: { "anora-graticule": { type: "geojson", data: graticule() } },
+    below: [
+      { id: "anora-plain", type: "background", paint: { "background-color": cssVar("--map-plain") || "#f3f4f6" } },
+      { id: "anora-graticule", type: "line", source: "anora-graticule", paint: { "line-color": ink, "line-width": 0.5, "line-opacity": 0.15 } },
+    ],
+  };
+  if (coast) {
+    parts.sources["anora-ne-land"] = bundledParts(theme).sources["anora-ne-land"]!;
+    parts.below.push({ id: "anora-coast", type: "line", source: "anora-ne-land", paint: { "line-color": ink, "line-width": 1.2, "line-opacity": 0.7 } });
+  }
+  return parts;
 }
 
 /** Two layer specs can be turned into each other by setting paint and layout properties. */
@@ -197,7 +263,7 @@ function sameShape(a: LayerSpecification, b: LayerSpecification): boolean {
   return keys.every((k) => JSON.stringify((a as Record<string, unknown>)[k]) === JSON.stringify((b as Record<string, unknown>)[k]));
 }
 
-/** Replace the basemap's layers (and, from the plain background, add its sources, sprite and
+/** Replace the basemap's layers (and, coming from the other kind, add its sources, sprite and
  * glyphs) without touching the frame's sources or layers. A layer the two basemaps share is
  * edited in place, so its tiles keep drawing; the others are removed or added. */
 export function applyBasemap(map: MlMap, from: BasemapParts, to: BasemapParts) {

@@ -5,8 +5,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { aiApi, type AiCall, type AiPending, type AiScope, type AiState } from "./aiApi";
 import { capitalise } from "./format";
+import { waitingText } from "./resumeApi";
 import { Failure, Sheet, SheetHead, Skeleton } from "./Panels";
 import "./ai.css";
+import { Lead } from "./Why";
 
 /** How often the panel asks again while the AI is answering. */
 const POLL_MS = 700;
@@ -76,7 +78,7 @@ export function AiPanel(props: {
             : <>
               <div className="ai-conn">
                 <p><strong>{s.providers.find((p) => p.key === con.provider)?.label}</strong> at <code>{con.base_url}</code>, model <code>{con.model}</code>.
-                  {" "}{con.key_from === "file" ? "The key is in your settings folder." : con.key_from === "environment" ? `The key is read from ${con.env}.` : "No key."}</p>
+                  {" "}{con.key_from === "keychain" ? `The key is in ${con.keychain}.` : con.key_from === "file" ? `The key is in ai.json in your settings folder${con.keychain ? "" : " (this system has no keychain Anora can use)"}.` : con.key_from === "environment" ? `The key is read from ${con.env}.` : "No key."}</p>
                 <div className="cj-actions">
                   <button type="button" className="btn" disabled={working || s.busy} onClick={() => void act(aiApi.disconnect, "The AI is disconnected and its key deleted.")}>Disconnect</button>
                   {s.steps.length > 0 && <button type="button" className="btn" disabled={working || s.busy} onClick={() => void act(aiApi.clear)}>Start again</button>}
@@ -113,8 +115,8 @@ function Connect(props: { s: AiState; working: boolean; act: Act }) {
   }
   return (
     <form className="ai-form" onSubmit={submit}>
-      <p className="note">Anora works fully without an AI. Connect one with your own key; nothing is sent to it without your
-        grant for that kind of access.</p>
+      <Lead why={<>Connect one with your own key; nothing is sent to it without your grant for that kind of
+        access.</>}>Anora works fully without an AI.</Lead>
       <label>Provider
         <select value={provider} onChange={(e) => setProvider(e.target.value as typeof provider)}>
           {props.s.providers.map((x) => <option key={x.key} value={x.key}>{x.key === "openai" ? "OpenAI-compatible (OpenAI, other servers, a model on this computer)" : x.label}</option>)}
@@ -124,7 +126,7 @@ function Connect(props: { s: AiState; working: boolean; act: Act }) {
         placeholder={`blank: read ${p?.env ?? "the environment"}, or none for a local model`} /></label>
       <label>Model <input value={model} onChange={(e) => setModel(e.target.value)} required spellCheck={false}
         placeholder="as the provider names it" /></label>
-      <p className="note">The key is kept in your own settings folder, outside every project, and never shown again.</p>
+      <p className="note">The key is kept in {props.s.keychain ?? "ai.json in your own settings folder (this system has no keychain Anora can use)"}, outside every project, and never shown again.</p>
       <div className="cj-actions"><button type="submit" className="btn btn-primary" disabled={props.working || !model.trim()}>Connect</button></div>
     </form>
   );
@@ -155,6 +157,18 @@ function Conversation(props: { s: AiState; working: boolean; act: Act }) {
         ))}
       </ol>
       {s.pending && <Ask p={s.pending} working={props.working || s.busy} act={props.act} />}
+      {s.waiting && (
+        <div className="ai-limit" role="status" aria-live="polite">
+          <p>{waitingText({ why: s.waiting.why, wait: s.waiting.wait, status: null, of: s.waiting.of }, s.waiting.wait, s.waiting.try)}</p>
+          <button type="button" className="btn btn-small" disabled={props.working} onClick={() => void props.act(aiApi.stop, "Stopped waiting. Resume asks the AI again.")}>Stop</button>
+        </div>
+      )}
+      {s.resumable && (
+        <div className="ai-limit">
+          <p>The AI's last answer was stopped by a limit. Resume asks it again, from the conversation as it is.</p>
+          <button type="button" className="btn btn-small" disabled={props.working} onClick={() => void props.act(aiApi.resume, "Asked again. The AI is answering.")}>Resume</button>
+        </div>
+      )}
       <form className="ai-send" onSubmit={submit}>
         <label className="visually-hidden" htmlFor="ai-text">Message to the AI</label>
         <textarea id="ai-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} disabled={blocked}

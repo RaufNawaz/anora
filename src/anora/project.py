@@ -9,8 +9,10 @@
       checks/<key>.csv    each dataset import's checks (tracked)
       recipes/<key>.toml  each dataset import, replayable (tracked; anora.ingest)
       matches/<key>.tsv   each dataset's source keys and how each was matched (tracked)
+      matches/<key>.parents.json  a person's parent mappings for that dataset, when made (tracked)
       .gitignore          "build/"
-      .gitattributes      "* text=auto eol=lf": LF in every checkout, Windows too
+      .gitattributes      "* text=auto eol=lf": LF in every checkout, Windows too; the log's merge driver
+                          ("analyses/log.jsonl merge=anora-log", `anora log merge-driver --install`)
       build/sources/      the downloads themselves, and datasets/<key>/ and uploads/ (not tracked)
       build/layers/       one Parquet table per dataset: unit_id and its value columns (not tracked)
       build/frame/        units, grid, crosswalk, neighbours, frame.json, study_area.json (not tracked)
@@ -36,12 +38,17 @@ source silently (spec 4.4, "Version pinning").
 from __future__ import annotations
 
 import csv
+import errno
 import json
 import math
 import os
 import re
+import secrets
 import shutil
+import stat
+import time
 import tomllib
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -54,14 +61,15 @@ from anora.frame.grid import DEFAULT_CELL_CAP, default_resolution
 from anora.frame.model import BoundarySet, SourceFile
 from anora.frame.projection import laea_for, repaired
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2       # the newest format this build reads: 2 is a project whose log holds a merge line
+NEW_FORMAT = 1           # what a new project is saved as; the first merge raises it to 2 (PLAN_1_0 MERGE, decision 6)
 TOML_NAME = "anora.toml"
 SOURCES_NAME = "sources.tsv"
 CHECKS_REL = Path("checks") / "frame.csv"
-GITIGNORE_TEXT = "build/\n"
+GITIGNORE_TEXT = "build/\n.*.anora-tmp\n"     # the second: a write a crash left half done (atomic, below)
 # The project's text files keep LF in every checkout, so co-authors on Windows and macOS hold the same bytes (the
 # log's hash chain, the manifests and the data ids are computed on them).
-GITATTRIBUTES_TEXT = "* text=auto eol=lf\n"
+GITATTRIBUTES_TEXT = "* text=auto eol=lf\n" + "analyses/log.jsonl merge=anora-log\n"
 SOURCE_COLUMNS = ["key", "url", "path", "sha256", "fetched", "publisher", "licence", "licence_url", "note"]
 CACHE_ENV = "ANORA_CACHE_DIR"
 # sources.tsv rows for datasets (anora.ingest) carry this prefix; every other row is a boundary file.
@@ -168,12 +176,69 @@ def toml_dumps(data: dict) -> str:
 
 # --------------------------------------------------------------------------- writing text files
 
-def write_text(path: Path, text: str) -> Path:
-    """Write UTF-8 text with LF line endings (whatever the system), creating the folder."""
+TMP_SUFFIX = ".anora-tmp"   # a write in progress: .<name>.<8 hex>.anora-tmp beside its file (git and the Code view skip it)
+_WINDOWS = os.name == "nt"
+_HELD = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5)    # seconds between tries while Windows says another process holds the file
+
+
+@contextmanager
+def atomic(path: Path, *, binary: bool = False, newline: str | None = "\n"):
+    """A file to write `path` whole or not at all: a temporary file in the same folder, flushed and fsynced, then put
+    in place with os.replace, so a crash, an exception or a full disk mid-write leaves the old file as it was and no
+    temporary file (one a hard crash leaves is ignored by its name). Text is UTF-8, `newline` as for open(). An
+    existing file keeps its mode, a new one gets open()'s; a symbolic link keeps its link, the file it names
+    written; a file open() could not write is refused as open() refuses it. A FIFO, a device or /dev/stdout is not a
+    file to replace: it is written in place, as open() writes it."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="\n") as f:
+    try:
+        special = not stat.S_ISREG(os.stat(path).st_mode)                # os.stat follows links: /dev/stdout to a pipe
+    except OSError:
+        special = False
+    if special:
+        with (open(path, "wb") if binary else open(path, "w", encoding="utf-8", newline=newline)) as f:
+            yield f
+        return
+    target = Path(os.path.realpath(path)) if path.is_symlink() else path
+    mode = stat.S_IMODE(os.stat(target).st_mode) if target.exists() else None
+    if mode is not None and not os.access(target, os.W_OK):
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
+    tmp = target.with_name(f".{target.name}.{secrets.token_hex(4)}{TMP_SUFFIX}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666)
+    try:
+        with (os.fdopen(fd, "wb") if binary else os.fdopen(fd, "w", encoding="utf-8", newline=newline)) as f:
+            yield f
+            f.flush()
+            os.fsync(f.fileno())
+        if mode is not None:
+            os.chmod(tmp, mode)
+        for wait in (*_HELD, None):
+            try:
+                os.replace(tmp, target)
+                break
+            except PermissionError:
+                if not _WINDOWS or wait is None:
+                    raise
+                time.sleep(wait)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def write_text(path: Path, text: str) -> Path:
+    """Write UTF-8 text with LF line endings (whatever the system), creating the folder; whole or not at all."""
+    path = Path(path)
+    with atomic(path) as f:
         f.write(text)
+    return path
+
+
+def write_bytes(path: Path, data: bytes) -> Path:
+    """Write bytes as they are, creating the folder; whole or not at all."""
+    path = Path(path)
+    with atomic(path, binary=True) as f:
+        f.write(data)
     return path
 
 
@@ -217,6 +282,17 @@ class Project:
     # [code] language: the one language of the project's code files ("stata", "r" or "python"; anora.workbench),
     # "" until chosen, the first time the Code view opens.
     code_language: str = ""
+    # The format anora.toml says the project was saved in; above FORMAT_VERSION the project is read-only (PLAN_1_0 A15).
+    format_version: int = NEW_FORMAT
+
+    @property
+    def read_only(self) -> str | None:
+        """The sentence every write refuses with when a newer Anora saved the project, else None."""
+        if self.format_version <= FORMAT_VERSION:
+            return None
+        return (f"This project was saved by a newer Anora (format {self.format_version}); this Anora reads format "
+                f"{FORMAT_VERSION}, so it opens the project read-only. To change it, use an Anora that reads format "
+                f"{self.format_version}.")
 
     # ---- paths
     @property
@@ -279,7 +355,7 @@ class Project:
         """The project as the dict anora.toml is written from; [study_area] and [local] only when set."""
         levels = sorted(self.level_names)
         data: dict = {
-            "project": {"format_version": FORMAT_VERSION, "country": self.country,
+            "project": {"format_version": self.format_version, "country": self.country,
                         "country_name": self.country_name, "created": self.created},
             "boundaries": {"provider": self.provider, "version": self.provider_version,
                            "licence": self.licence, "redistributable": self.redistributable,
@@ -316,7 +392,9 @@ class Project:
                 "label": self.study_area_label}
 
     def save(self) -> Path:
-        """Write anora.toml with its header; returns its path."""
+        """Write anora.toml with its header; returns its path. ProjectError for a read-only project."""
+        if self.read_only:
+            raise ProjectError(self.read_only)
         return write_text(self.toml_path, TOML_HEADER + "\n" + toml_dumps(self.to_toml()))
 
     def relative(self, path: Path) -> str:
@@ -358,9 +436,11 @@ def load(folder) -> Project:
     b = _require(data, "boundaries", w)
     fr = _require(data, "frame", w)
     lv = _require(data, "levels", w)
-    if p.get("format_version") != FORMAT_VERSION:
-        raise ProjectError(f"{path}: format_version {p.get('format_version')!r}; this program reads "
-                           f"{FORMAT_VERSION}")
+    version = p.get("format_version")
+    # A newer format opens read-only (Project.read_only); anything but a whole number above 0 is refused.
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise ProjectError(f"{path}: format_version {version!r}; this program reads {FORMAT_VERSION}, and a newer "
+                           "one read-only")
     names = list(_require(lv, "names", f"{w} [levels]"))
     plural = list(_require(lv, "names_plural", f"{w} [levels]"))
     if len(names) != len(plural):
@@ -383,8 +463,16 @@ def load(folder) -> Project:
         created=str(p.get("created", "")),
         local=data.get("local"),
         code_language=str((data.get("code") or {}).get("language", "")),
+        format_version=max(version, 2) if _merged(folder) else version,
         **_study_area_fields(data.get("study_area"), w),
     )
+
+
+def _merged(folder: Path) -> bool:
+    """The analysis log holds a merge line (anora.analysis.merge), so the project is format 2 even where the merge
+    driver's change to anora.toml was not committed."""
+    log = folder / "analyses" / "log.jsonl"
+    return log.is_file() and b'"event":"merge"' in log.read_bytes()
 
 
 def _study_area_fields(sa: dict | None, where: str) -> dict:
@@ -418,7 +506,7 @@ def write_sources(project: Project, sources: list[SourceFile]) -> Path:
     """sources.tsv: a header and one row per SourceFile, tab-separated, UTF-8, LF."""
     path = project.sources_path
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
+    with atomic(path, newline="") as f:
         w = csv.writer(f, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_MINIMAL)
         w.writerow(SOURCE_COLUMNS)
         for s in sources:
@@ -550,6 +638,14 @@ def fetch_boundaries(provider_name: str, country: str, sources_dir: Path, *, pro
         return p.fetch(country, sources_dir)
     cache_dir = Path(cache_dir)
     bs = p.fetch(country, cache_dir)
+    copy_sources(bs, cache_dir, sources_dir, provider_name, country)
+    return bs
+
+
+def copy_sources(bs: BoundarySet, cache_dir: Path, sources_dir: Path, provider_name: str, country: str) -> None:
+    """Copy the source files `bs` fetched into `cache_dir` into `sources_dir` (each with its sidecar, OCHA's saved
+    record beside its download), pointing each SourceFile at its copy; a file outside `cache_dir` is left where it is."""
+    cache_dir, sources_dir = Path(cache_dir), Path(sources_dir)
     for s in bs.sources:
         src = Path(s.path)
         try:
@@ -563,7 +659,6 @@ def fetch_boundaries(provider_name: str, country: str, sources_dir: Path, *, pro
             rec = src.parent / _ocha_record_name(country)
             if rec.is_file():
                 shutil.copyfile(rec, dest.parent / rec.name)
-    return bs
 
 
 def _offline_ocha(project: Project):

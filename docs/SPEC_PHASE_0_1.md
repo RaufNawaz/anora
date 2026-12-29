@@ -89,6 +89,30 @@ never run two at once, goes away.
 specs. Not tracked: downloads and anything built from them. A collaborator runs
 `anora rebuild` and gets the same `build/`, verified by the hashes in `sources.tsv`.
 
+**Format fixtures (docs/PLAN_1_0.md P5).** Every 1.x opens every earlier 1.x project, and CI shows it: each
+release saves its projects under `tests/formats/<version>/` with `tools/release/save_format_fixture.py <version>`,
+and `tests/unit/test_formats.py` (in the fast suite, the public tree's too) opens each with the current build. The
+Calls:
+
+- What is saved: `sample/`, the sample `anora demo` writes (format 1), and `merged/`, the sample after two git
+  branches each logged a test and git merged them through the log's merge driver, then `anora log merge-driver
+  --install` raised it to format 2; and `fixtures.json`, each project's format, the test to rerun, its files and
+  bytes. Only what a project tracks: `build/`, `package/` and `.git/` are left out. The datasets' downloads in
+  `build/sources/` are put back by the test from the sample's own `made_up/` files, matched by the SHA-256 in
+  `sources.tsv`.
+- What the test asks of each, on a temporary copy: it loads writable with the format `fixtures.json` names, its
+  log reads and its chain verifies (`anora log verify`), and after `anora rebuild` one logged test reruns in Python
+  and agrees as `anora run` judges it (relative 1e-6). A copy whose `anora.toml` says one format above the build's
+  opens read-only (PLAN_1_0 A15): read, not refused, and no file rewritten.
+- Size: 0.1.0-dev's two projects are 75 files and 357,353 bytes (sample 171,936, merged 185,417); a release's
+  fixtures stay well under 2 MB.
+- What is in them: the sample's made-up country and data only (CC0 1.0); nothing from Pakistan, GADM or any real
+  place, so `tools/release/public_tree.py` keeps them.
+- How long: every 1.x release's fixtures are kept, forever; the tool refuses a folder that exists, so a fixture is
+  never saved again. A tag whose fixtures are not committed fails the release job (`save_format_fixture.py --check`
+  writes them there and says to commit them); the test also fails on a folder named for a version newer than the
+  build.
+
 ## 4. The frame
 
 ### 4.1 Data model

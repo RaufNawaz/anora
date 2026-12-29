@@ -1,5 +1,7 @@
 // Browser check of the referee rounds view (web/src/Rounds.tsx) against a running Anora server serving a
-// THROWAWAY COPY of a Pakistan (OCHA) project that has the two made-up datasets imported (verify_plan.cjs leaves
+// THROWAWAY COPY of a project (VERIFY_FIXTURE names its fixture, web/scripts/fixture.cjs; by default a copy of Pakistan
+// (OCHA), fixtures/pak-ocha.json; `node web/scripts/fixture.cjs <server url>` imports its datasets) that has the two
+// made-up datasets imported (verify_plan.cjs leaves
 // one so) and no round yet. Not part of the build.
 //
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_rounds.cjs <server url> <screenshot folder>
@@ -7,8 +9,11 @@
 // At 1400x900, light: opens Paper from the rail, then Referee rounds; opens "Referee 1"; records a request; a test is run through
 // the API while the round is open; after a reload the request is answered with that test and a note; the log tags
 // the test "round R1"; the response table previews with the request and the note; the round is closed. Then at
-// 390x844 (touch), dark: the closed round renders. No console error, no sideways scroll.
-const { chromium } = require("playwright");
+// 390x844 (touch), dark: a link to Referee rounds says it opens on a larger screen (decision 12: the phone is a reader;
+// reader.cjs). No console error, no sideways scroll.
+const launch = require("./launch.cjs");
+const token = require("./token.cjs");
+const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -25,7 +30,9 @@ if (!url || !outDir) {
   process.exit(2);
 }
 fs.mkdirSync(outDir, { recursive: true });
-const LEVEL = 2;
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
+const LEVEL = FX.level;
 const BASEMAP_HOST = "tiles.openfreemap.org";
 const failures = [];
 
@@ -35,7 +42,7 @@ const ok = (msg) => console.log(`  ok   ${msg}`);
 async function api(method, p, body, raw) {
   const r = await fetch(new URL(p, url), {
     method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-    headers: { "X-Anora": "1", ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { ...(await token(url)), ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   return { status: r.status, body: text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text };
@@ -140,24 +147,11 @@ async function flow(browser) {
   await context.close();
 }
 
-async function look(browser, size, theme) {
-  const ctx = `${size.width}-${theme}`;
-  console.log(`\n${ctx}`);
-  const { context, page, errors } = await openRounds(browser, size, theme);
-  if (!(await page.locator("[data-host=cj] .round", { hasText: "R1: Referee 1" }).count())) fail(ctx, "the closed round is not shown");
-  else ok("closed round shown");
-  await sideways(page, ctx);
-  await shot(page, ctx);
-  if (errors.length) fail(ctx, `console errors: ${errors.join(" | ")}`);
-  else ok("no console errors");
-  await context.close();
-}
-
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   try {
     await flow(browser);
-    await look(browser, { width: 390, height: 844 }, "dark");
+    await phoneReader(browser, url, { width: 390, height: 844 }, "dark", ["rounds"], { ok, fail, outDir });
   } catch (e) {
     fail("run", e.stack ?? String(e));
   } finally {

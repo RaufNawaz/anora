@@ -3,6 +3,8 @@
     anora new <folder> --country ISO3 [--provider gadm|ocha|local] [--h3 N] [--cap N]
               [--level0 ID [ID ...]] [--study-area-note TEXT]
               [--level path:id_column:name_column[:parent_column]] ...   (local only, coarsest first)
+    anora demo <folder>                   the sample, offline: a made-up country of 4 provinces and 48
+                                          districts and its datasets (anora.sample), in a new or empty folder
     anora frame build [--project DIR]     fetch what is missing, build the frame and the map's display
                                           geometry, run the checks
     anora frame check [--project DIR]     run the checks on the frame already built
@@ -45,12 +47,16 @@
     anora data confirm KEY SOURCE_KEY UNIT_ID [--parent TEXT]   a person's match for one key
     anora data reject KEY SOURCE_KEY [--parent TEXT]            one key left out, explicitly
     anora data list                       the datasets, their matches and checks
+    anora data discard|retire|restore KEY an unused import moved to build/discarded/<date>/; one a logged test
+                                          used hidden from the pickers, kept; restore [--folder F] undoes either
     anora status      [--project DIR]     what exists: configuration, sources, frame, checks
     anora open        [--project DIR]     start the local server on the project (its built frame)
+    anora start       [--port N]          the start screen (anora.server.launcher): recent projects, open a
+                                          folder, the sample, New study; each project opens under /p/<id>/
     anora run ID --lang stata|r|python [--project DIR]
                                           run logged test ID's generated code on this machine (300 s
-                                          limit) and compare it with the test's estimates to 1e-6; the
-                                          result is saved in analyses/runs/<ID>_<lang>.json
+                                          limit) and compare it with the test's estimates (relative 1e-6,
+                                          or absolute 1e-12); saved in analyses/runs/<ID>_<lang>.json
     anora export [--project DIR] OUT_DIR [--zip]
                                           write a replication package (README, data, code, results; see
                                           anora.export) into OUT_DIR, new or empty; --zip also OUT_DIR.zip
@@ -85,11 +91,14 @@
                                           the co-author review sheet (anora.analysis.review): log lines and
                                           match verdicts added since a commit or a log line, by author; the log
                                           checked to still begin with what was seen then
+    anora config initials [XX]            the initials new test ids take ("rn-4"; anora.userconf, user.json in
+                                          the settings folder); logged ids never change
     anora verify PACKAGE [--lang stata|r|python ...] [--anchor HASH] [--timeout S] [--out REPORT.md]
                                           referee mode (anora.export.verify): a replication package folder or
                                           .zip checked without its project: files against MANIFEST.sha256, the
                                           README's sections, the log's hash chain, the sealed plan, and every
                                           shipped script run and compared with the log to a relative 1e-6
+                                          (or an absolute 1e-12, for a value near zero)
 
 Exit codes: 0 done; 1 a frame check FAILed (the frame is still written, to be inspected), or a
 dataset check FAILed (an unresolved key, two rows on one unit, a cell that is not a number: its
@@ -119,6 +128,8 @@ import time
 from pathlib import Path
 
 from anora import project as proj
+from anora.analysis import registry
+from anora.buildinfo import version_line
 from anora.fetch import FetchError
 from anora.frame.model import ProviderUnavailable
 from anora.frame.providers import PROVIDER_NAMES, BoundaryValidationError, provider_label
@@ -221,10 +232,13 @@ def _iso3(text: str) -> str:
 
 
 def _project(args) -> proj.Project:
-    """The --project folder, else the nearest one at or above the working directory."""
-    if args.project is not None:
-        return proj.load(Path(args.project))
-    return proj.find(Path.cwd())
+    """The --project folder, else the nearest one at or above the working directory; a project a newer Anora saved
+    is refused except by the commands that only read (PLAN_1_0 A15)."""
+    p = proj.load(Path(args.project)) if args.project is not None else proj.find(Path.cwd())
+    if p.read_only and getattr(args, "func", None) not in (cmd_status, cmd_open, cmd_log_verify, cmd_log_adjust,
+                                                            cmd_data_list, cmd_crosswalk_show, cmd_review):
+        raise proj.ProjectError(p.read_only)
+    return p
 
 
 # --------------------------------------------------------------------------- anora new
@@ -256,7 +270,7 @@ def _list_providers(country: str, cache: Path) -> None:
         try:
             d = p.describe(country)
         except FetchError as e:
-            say(f"  {provider_label(name)} (--provider {name}): could not be asked: {e}")
+            say(f"  {provider_label(name)} (--provider {name}): could not be asked: {str(e).splitlines()[0]}")
             continue
         for line in _describe_line(name, d):
             say(line)
@@ -363,11 +377,12 @@ def cmd_new(args) -> int:
 
 # --------------------------------------------------------------------------- frame build / check
 
-def _run_checks_timed(frame) -> list[dict]:
+def _run_checks_timed(frame, step=None) -> list[dict]:
     """Every frame check in order, each printed with its time."""
     from anora.frame.checks import CHECKS
     rows = []
-    for c in CHECKS:
+    for i, c in enumerate(CHECKS):
+        step and step(f"Running check {i + 1} of {len(CHECKS)}")
         t = time.perf_counter()
         rows.append(c(frame))
         say(f"  {rows[-1]['check']}: {rows[-1]['result']} ({_secs(time.perf_counter() - t)})")
@@ -392,12 +407,14 @@ def _report_checks(p: proj.Project, rows: list[dict], frame_written: bool) -> in
     return EXIT_OK
 
 
-def build_project(p: proj.Project) -> int:
-    """Fetch what is missing, build and write the frame and display geometry, run the checks."""
+def build_project(p: proj.Project, step=None) -> int:
+    """Fetch what is missing, build and write the frame and display geometry, run the checks; step(text), when
+    given, is called before each step (the start screen's job shows it and may stop there, anora.server.launcher)."""
     from anora.frame.build import build_frame
     from anora.frame.io import FILES, META_FILE, write_frame
     say(f"Project {p.folder}: {p.country_name} ({p.country}), {_named(p.provider, p.provider_version)}, "
         f"H3 resolution {p.h3_res}")
+    step and step("Reading the boundaries")
     t = time.perf_counter()
     bs = proj.obtain_boundaries(p, log=lambda m: say("  " + m))
     say(f"  boundaries read in {_secs(time.perf_counter() - t)}: " + "; ".join(
@@ -405,6 +422,7 @@ def build_project(p: proj.Project) -> int:
     if p.h3_parent_res != p.h3_res - 1:              # anora.toml is editable; the builder assumes one coarser
         raise proj.ProjectError(f"{p.toml_path}: h3_parent_res is {p.h3_parent_res}; the frame builder uses "
                                 f"one coarser than h3_res ({p.h3_res - 1})")
+    step and step(f"Building the frame at H3 resolution {p.h3_res}")
     t = time.perf_counter()
     frame = build_frame(bs, h3_res=p.h3_res, cap=p.cell_cap)
     say(f"  frame built in {_secs(time.perf_counter() - t)}: {len(frame.units):,} units, "
@@ -414,6 +432,7 @@ def build_project(p: proj.Project) -> int:
         raise proj.ProjectError(f"the projection derived from the boundaries is {frame.crs!r}, but "
                                 f"{proj.TOML_NAME} records {p.crs!r}; the boundaries are not the ones the "
                                 f"project was created from. Nothing was written.")
+    step and step("Writing the frame")
     t = time.perf_counter()
     write_frame(frame, p.frame_dir)
     say(f"  written to {p.frame_dir} in {_secs(time.perf_counter() - t)}:")
@@ -423,9 +442,10 @@ def build_project(p: proj.Project) -> int:
         f = p.frame_dir / name
         if f.is_file():
             say(f"    {name}: {_size(f.stat().st_size)}")
+    step and step("Writing the map's geometry")
     _write_display(frame, p)
     say("Running the checks:")
-    rows = _run_checks_timed(frame)
+    rows = _run_checks_timed(frame, step)
     return _report_checks(p, rows, frame_written=True)
 
 
@@ -609,12 +629,13 @@ def _report_checks_and_layer(p: proj.Project, res) -> int:
 
 # Which kind of import each `data add` option belongs to (the file's extension and --lat or --polygons
 # decide the kind; an option of another kind is refused rather than ignored).
+READING = ("encoding", "delimiter", "decimal")      # a CSV's reading: only the kinds that read a table take it
 KIND_OPTIONS = {
-    "table": ("level", "key", "by", "parent_col", "columns"),
-    "points": ("lat", "lon", "urban_col", "displacement", "max_outside", "value", "stat"),
+    "table": ("level", "key", "by", "parent_col", "columns", *READING),
+    "points": ("lat", "lon", "urban_col", "displacement", "max_outside", "value", "stat", *READING),
     "raster": ("raster_stat", "weights", "band", "negatives_valid"),
-    "polygons": ("polygons", "id", "extensive", "intensive", "layer"),
-    "bridged": ("old_boundaries", "key", "by", "extensive", "intensive", "weights"),
+    "polygons": ("polygons", "id", "extensive", "intensive", "layer", *READING),
+    "bridged": ("old_boundaries", "key", "by", "extensive", "intensive", "weights", *READING),
     "lines": ("lines", "filter", "measures", "population", "layer"),
 }
 OPTION_DEFAULTS = {"by": "name", "displacement": "none", "max_outside": 0, "stat": "sum", "raster_stat": "mean",
@@ -670,24 +691,28 @@ def cmd_data_add(args) -> int:
     if kind == "points":
         res = points.add_points(p, path, key=key, lat=args.lat, lon=args.lon, sheet=args.sheet,
                                 urban_column=args.urban_col or "", displacement=args.displacement,
-                                max_outside=args.max_outside, value_column=args.value or "", value_stat=args.stat)
+                                max_outside=args.max_outside, value_column=args.value or "", value_stat=args.stat,
+                                encoding=args.encoding, delimiter=args.delimiter, decimal=args.decimal)
     elif kind == "raster":
         res = raster.add_raster(p, path, key=key, stat=args.raster_stat, band=args.band, weights=args.weights,
                                 negatives_valid=args.negatives_valid)
     elif kind == "bridged":
         res = crosswalk.add_bridged(p, path, key=key, crosswalk=args.old_boundaries, key_column=args.key, by=args.by,
                                     extensive=_names(args.extensive), intensive=_names(args.intensive),
-                                    weights=args.weights or "area", sheet=args.sheet)
+                                    weights=args.weights or "area", sheet=args.sheet, encoding=args.encoding,
+                                    delimiter=args.delimiter, decimal=args.decimal)
     elif kind == "lines":
         res = lines.add_lines(p, path, key=key, measures=_names(args.measures) or None, filter=args.filter or "",
                               population=args.population or "", layer=args.layer)
     elif kind == "polygons":
         res = interpolate.add_polygons(p, path, key=key, id_column=args.id, extensive=_names(args.extensive),
                                        intensive=_names(args.intensive), polygons=args.polygons, layer=args.layer,
-                                       sheet=args.sheet)
+                                       sheet=args.sheet, encoding=args.encoding, delimiter=args.delimiter,
+                                       decimal=args.decimal)
     else:
         res = rc.add_dataset(p, path, key=key, level=args.level, key_column=args.key, by=args.by,
-                             parent_column=args.parent_col or "", columns=_names(args.columns) or None, sheet=args.sheet)
+                             parent_column=args.parent_col or "", columns=_names(args.columns) or None, sheet=args.sheet,
+                             encoding=args.encoding, delimiter=args.delimiter, decimal=args.decimal)
     r = res.recipe
     sheet = f", sheet {r.sheet!r}" if r.sheet else ""
     rows = f", {_count(r.rows, 'row')}" if kind != "raster" else ""
@@ -734,8 +759,11 @@ def cmd_data_reject(args) -> int:
 def cmd_data_list(args) -> int:
     """`anora data list`: each dataset, its matches, checks and layer."""
     from anora.ingest import recipe as rc
+    from anora.ingest.remove import discarded
     p = _project(args)
     keys = rc.list_keys(p)
+    if gone := discarded(p):
+        say(f"Discarded (`anora data restore KEY` puts one back): {', '.join(d['key'] for d in gone)}")
     if not keys:
         say("No datasets yet (anora data add FILE --level N --key COLUMN).")
         return EXIT_OK
@@ -747,8 +775,26 @@ def cmd_data_list(args) -> int:
                + (f" ({d['options']['crosswalk']}); {counts}" if d["kind"] == "bridged" else ""))
         rows = f", {_count(d['rows'], 'row')}" if d["kind"] != "raster" else ""
         say(f"{key}: {d['file']} ({d['format']}{rows}), {how}; {state}; "
-            f"layer {'written' if d['layer'] else 'not written'}")
+            f"layer {'written' if d['layer'] else 'not written'}{'; retired' if d['retired'] else ''}")
         say(f"  columns: {', '.join(c['name'] for c in d['columns'])}")
+    return EXIT_OK
+
+
+def cmd_data_remove(args) -> int:
+    """`anora data discard|retire|restore KEY` (decision 5; anora.ingest.remove)."""
+    from anora.ingest import remove as rm
+    p, key, what = _project(args), args.dataset, args.data_command
+    m = rm.restore(p, key, args.folder) if what == "restore" else {"discard": rm.discard, "retire": rm.retire}[what](p, key)
+    if what == "retire":
+        say(f"Retired {key}: hidden from the pickers; every file kept, so the log verifies and its tests re-run "
+            f"(`anora data restore {key}` un-retires it).")
+    elif m.get("restored") == "retired":
+        say(f"Un-retired {key}: offered in the pickers again.")
+    elif what == "restore":
+        say(f"Put back {key}: {_count(len(m['files']), 'file')} moved back from {m['folder']}/, as they were.")
+    else:
+        say(f"Discarded {key}: {_count(len(m['files']), 'file')} moved to {m['folder']}/ (nothing deleted); "
+            f"`anora data restore {key}` puts them back.")
     return EXIT_OK
 
 
@@ -897,25 +943,9 @@ def _test_id(text: str):
 
 
 # The on-demand checks of a logged test (anora.api.Project's methods of the same names), with their options.
-# CHECKS feeds `anora check`'s choices and its --help; "-" becomes "_" to find the method. A new check also
-# goes in anora/api.py, anora/analysis/more.py, anora/server/analysis_more.py, anora/server/plan_routes.py
-# (its blinding list), web/src/api.ts, web/src/ResultExtras.tsx and docs/API.md.
-CHECKS = {
-    "diagnostics": "VIF, Breusch-Pagan, White, Jarque-Bera, RESET, condition number, AIC/BIC of an OLS test",
-    "dispersion": "overdispersion and zero counts of a Poisson test", "negbin": "a Poisson test refitted as NB2", "zip": "a Poisson test refitted as zero-inflated Poisson (inflate=cons or vars; dist=negbin for zinb)",
-    "hurdle": "a Poisson test refitted as a hurdle model (dist=negbin for negative binomial counts)",
-    "huber": "an OLS test refitted by Huber's M-estimator", "gamma": "an OLS test of an outcome above 0 refitted as a gamma GLM (log link)", "ppml": "an OLS test refitted by Poisson pseudo-maximum likelihood on its outcome untransformed (its 0s as they are, no 1 added before a log)", "jackknife": "jackknife SEs (CV3 and CR2 over clusters, else HC3)", "tobit": "an OLS test refitted as Tobit (limits=lower, upper or both)", "lag": "an OLS test refitted as spatial lag and error models (method=gm or ml) and SLX",
-    "logit": "an OLS test of a 0/1 outcome refitted as a logit (link=probit for a probit, cloglog for a complementary log-log model; ologit or oprobit for 3 to 10 ordered values; firth for Firth's penalized logit; mlogit for 3 to 10 unordered values; clogit for the conditional logit of a test with fixed effects; beta for a beta regression of shares)", "lm": "LM tests for a spatial lag or error",
-    "dominance": "Shapley shares of R² and beta coefficients", "sensitivity": "omitted-variable bounds", "boxcox": "the Box-Cox power of the outcome, with LR tests of -1, 0 (log) and 1",
-    "residual-correlogram": "Moran's I of the residuals by distance band (perms=)",
-    "residual-lisa": "local Moran clusters of the residuals (perms=)", "regimes": "Chow tests across regimes (group=, vc=)",
-    "mixed": "a random intercept by group: ICC, LR, Hausman and Mundlak tests (group=, method=reml, ml or logit for OLS, aghq, laplace or nb for Poisson, vc=model or robust, x= for a random slope)",
-    "avplot": "added-variable plot (x=)", "predictive": "out-of-sample R² with and without x: leave one out, leave each group out (group=)", "dfbeta": "DFBETAS: units that move x's coefficient most (x=)", "wildboot": "wild cluster bootstrap p (x=, B=, seed=)",
-    "permutation": "Freedman-Lane permutation p (x=, B=, seed=, within=province)",
-    "predictions": "predicted outcome across x (x=, points=)", "gwr": "geographically weighted regression",
-    "quantile": "quantile regression (q=)", "lincom": "a weighted sum of coefficients (w=1,-1)", "compare": "x's coefficient against another test's, as suest (other=ID, x=, std=)", "spline": "is x's relation linear? a restricted cubic spline (x=, knots=4)", "equivalence": "TOST that x's coefficient is near 0 (x=, std=0.1 or bound=)",
-    "joint": "joint Wald test (pick=0,1)", "interaction": "refit with x times m (x=, m=)", "iv": "2SLS, x instrumented by z (x=, z=key1,key2)", "weighted": "an OLS test by weighted least squares (by=key)", "flags": "the test's warnings",
-}
+# CHECKS feeds `anora check`'s choices and its --help; "-" becomes "_" to find the method. Every on-demand check comes
+# from its declaration in anora/analysis/registry.py (its line, its name); flags is the test's warnings, not a check.
+CHECKS = {**{c.cli: c.help for c in registry.CHECKS}, "flags": "the test's warnings"}
 
 
 def _check_value(text: str):
@@ -943,6 +973,8 @@ def cmd_check(args) -> int:
     for key in ("w", "pick"):                       # a list even when one value is given
         if key in opts and not isinstance(opts[key], list):
             opts[key] = [opts[key]]
+    if args.show_p:                                 # the p rule's "Show anyway" (decision 2; anora.api.P_RULE)
+        opts["show_p"] = True
     # Through anora.api, so the CLI, a notebook and the page refuse the same tests (blinding, changed data).
     p = open_project(_project(args).folder)
     try:
@@ -991,7 +1023,8 @@ def cmd_run(args) -> int:
         say(f"  {r['label'].ljust(w)}  {rel[0]}, {rel[1]}")
     if res["ok"]:
         say(f"{_result('pass')} {name} agrees to {res['tolerance']:g} (largest relative difference "
-            f"{res['worst']:.1e}; N = {res['n']}; {res['seconds']:g} s)")
+            f"{res['worst']:.1e}; {jb.runlocal.floor_note(res['floor']) + '; ' if res['floor'] else ''}"
+            f"N = {res['n']}; {res['seconds']:g} s)")
         return EXIT_OK
     say(f"{_result('FAIL')} {name} differs: " + "; ".join(res["problems"]))
     return EXIT_FAIL
@@ -1069,6 +1102,43 @@ def cmd_log_upgrade(args) -> int:
     return EXIT_OK
 
 
+def cmd_log_repair(args) -> int:
+    """`anora log repair`: a torn last line moved to analyses/log.torn-<date>.jsonl, nothing chained rewritten."""
+    from anora.analysis.log import RepairRefused, repair
+    p = _project(args)
+    try:
+        r = repair(p.folder)
+    except RepairRefused as e:
+        raise UsageError(str(e)) from None
+    say(f"Moved the torn last line ({r['torn']} bytes) to {p.relative(r['moved'])}; the {r['lines']} lines before it "
+        "are as they were." if r["moved"] else f"The analysis log is intact ({r['lines']} lines); nothing to repair.")
+    return EXIT_OK
+
+
+def cmd_log_merge_driver(args) -> int:
+    """`anora log merge-driver %O %A %B %P` (git runs it) or `--install` (anora.analysis.merge)."""
+    from anora.analysis import merge
+    if args.install:
+        done = merge.install(_project(args).folder)
+        say("\n".join(done) or "The merge driver was already set up; nothing written.")
+        return EXIT_OK
+    if len(args.files) not in (3, 4):
+        raise UsageError("give the three files git passes (%O %A %B, and %P), or --install")
+    return merge.driver(*args.files, say=say)
+
+
+def cmd_bundle(args) -> int:
+    """`anora bundle [OUT]` and `anora bundle add BUNDLE`: datasets carried to a co-author (anora.bundle)."""
+    from anora import bundle
+    return bundle.cli(_project(args), args.items, say)
+
+
+def cmd_report(args) -> int:
+    """`anora report [--out FILE]`: a problem report, names redacted, printed or written; nothing sent (anora.report)."""
+    from anora import report
+    return report.cli(args.project, args.out, say)
+
+
 def cmd_paper(args) -> int:
     """`anora paper ...`: one paper output, to stdout or --out."""
     from anora import paper
@@ -1105,8 +1175,7 @@ def cmd_paper(args) -> int:
         return EXIT_OK
     path = Path(args.out)
     if isinstance(out, bytes):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(out)
+        proj.write_bytes(path, out)
     else:
         proj.write_text(path, out)
     written = [path]
@@ -1293,9 +1362,11 @@ def cmd_verify(args) -> int:
 
 
 def cmd_course(args) -> int:
-    """`anora course new | task | grade` (anora.course)."""
+    """`anora course new | task | grade | pack | handin` (anora.course)."""
     from anora import course as cs
     what = args.course_command
+    if what in ("pack", "handin", "lab", "debrief"):
+        return _course_more(args, cs)
     if what == "new":
         say(f"Written: {cs.new(args.course, args.title)} and README.md beside it. Add tasks with `anora course task`.")
     elif what == "task":
@@ -1324,6 +1395,29 @@ def cmd_course(args) -> int:
     return EXIT_OK
 
 
+def _course_more(args, cs) -> int:
+    """`anora course pack` (a student's project from the course project), `anora course handin` (verified first), and
+    the forking-paths lab: `anora course lab` and `anora course debrief`."""
+    if args.course_command == "lab":
+        cs.lab(args.folder, say)
+        return EXIT_OK
+    if args.course_command == "debrief":
+        for line in cs.debrief_lines(cs.debrief(args.course, args.folder, _project(args).folder)):
+            say(line)
+        return EXIT_OK
+    if args.course_command == "pack":
+        res = cs.pack(args.course, _project(args).folder, args.out)
+        say(f"Written: {res['out']}, a student's project with the course's sheet ({cs.SHEET}, README.md).")
+        for x in res["left_out"]:
+            say(f"  left out: {x['what']} ({x['why']})")
+        return EXIT_OK
+    res = cs.hand_in(_project(args).folder)
+    for r in res["checks"]:
+        say(f"{r['result']}  {r['check']}  {r['detail']}")
+    say(f"Written: {res['zip']}: it verifies; hand in this zip.")
+    return EXIT_OK
+
+
 def cmd_open(args) -> int:
     """`anora open`: serve the project on localhost until Ctrl+C."""
     from anora.frame.io import META_FILE
@@ -1346,6 +1440,47 @@ def cmd_open(args) -> int:
         serve(p.folder, **kwargs)
     except KeyboardInterrupt:
         say("Stopped.")
+    except OSError as e:
+        if type(e).__name__ != "PortsInUse":       # every port up to 8799 is taken (anora.server.port)
+            raise
+        raise UsageError(str(e)) from None
+    return EXIT_OK
+
+
+def cmd_start(args) -> int:
+    """`anora start`: serve the start screen on localhost until Ctrl+C (anora.server.launcher)."""
+    from anora.server.launcher import serve_launcher
+    from anora.server.port import PortsInUse
+    try:
+        serve_launcher(**({"port": args.port} if args.port is not None else {}), open_browser=not args.no_browser)
+    except KeyboardInterrupt:
+        say("Stopped.")
+    except PortsInUse as e:
+        raise UsageError(str(e)) from None
+    return EXIT_OK
+
+
+def cmd_config_initials(args) -> int:
+    """`anora config initials [XX]`: set the initials new test ids take (anora.userconf), or show them; with none set
+    and a terminal, ask once."""
+    from anora import userconf
+    if args.initials is None and not userconf.asked() and sys.stdin.isatty():
+        args.initials = input("Your initials, for the ids of the tests you log (such as RN; Enter for none): ")
+    try:
+        got = userconf.initials() if args.initials is None else userconf.set_initials(args.initials) or None
+    except ValueError as e:
+        raise UsageError(str(e)) from None
+    say(f"New test ids take {got}-, numbered on from your earlier tests ({userconf.path()}); ids already logged do "
+        "not change." if got else
+        f"No initials: new test ids take your author name ({userconf.path()}).")
+    return EXIT_OK
+
+
+def cmd_demo(args) -> int:
+    """`anora demo`: write the sample into a new or empty folder (anora.sample), with no network."""
+    from anora import sample
+    sample.build(Path(args.folder), say=say)
+    say(f"Next: anora open --project {args.folder}")
     return EXIT_OK
 
 
@@ -1354,6 +1489,7 @@ def cmd_open(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """Every subcommand and option; each parser's func default is the cmd_* that runs it."""
     ap = argparse.ArgumentParser(prog="anora", description="Anora: a checked frame for any country.")
+    ap.add_argument("--version", action="version", version=version_line())
     sub = ap.add_subparsers(dest="command", required=True, metavar="command")
 
     def with_project(sp):
@@ -1383,8 +1519,12 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--country-name", default=None, help="local only: the country's name")
     n.add_argument("--licence", default=None, help="local only: the files' licence")
     n.add_argument("--publisher", default=None, help="local only: who published the files")
+    n.add_argument("--verbose", action="store_true", help="after a network error, also print what the library said")
     n.set_defaults(func=cmd_new)
 
+    dm = sub.add_parser("demo", help="write the sample (a made-up country and its datasets) into a new folder")
+    dm.add_argument("folder", help="the folder to write the sample into (new or empty)")
+    dm.set_defaults(func=cmd_demo)
     f = sub.add_parser("frame", help="build or check the frame")
     fsub = f.add_subparsers(dest="frame_command", required=True, metavar="action")
     with_project(fsub.add_parser("build", help="build the frame, run the checks")).set_defaults(func=cmd_frame_build)
@@ -1405,7 +1545,7 @@ def build_parser() -> argparse.ArgumentParser:
                     ".geojson or .zip (shapefile), or --polygons, is areal interpolation (with --lines: lines "
                     "measured); a table (.csv, .xlsx, .dta) with --lat and --lon is points; any other table is "
                     "matched to units at --level by --key."))
-    a.add_argument("file", help="the file: .csv (UTF-8), .xlsx, .dta, .tif, .gpkg, .geojson or .zip (a shapefile)")
+    a.add_argument("file", help="the file: .csv, .xlsx, .dta, .tif, .gpkg, .geojson or .zip (a shapefile)")
     a.add_argument("--level", type=int, default=None, help="table: the level the rows are units of")
     a.add_argument("--key", default=None, help="table: the column holding each row's unit code or name")
     a.add_argument("--by", choices=["code", "name"], default="name", help="the key column holds codes or names")
@@ -1415,6 +1555,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="comma-separated value columns (default: every other column holding a number)")
     a.add_argument("--name", default=None, help="the dataset's key (default: from the file name)")
     a.add_argument("--sheet", default=None, help="Excel only: the sheet to read (default: the first)")
+    a.add_argument("--encoding", default=None, help="CSV: utf-8 (default), utf-16, windows-1252 or latin-1")
+    a.add_argument("--delimiter", default=None, help="CSV: comma (default), semicolon or tab")
+    a.add_argument("--decimal", default=None, help="CSV: point (default) or comma (3,5 is 3.5)")
     a.add_argument("--lat", default=None, help="points: the latitude column (degrees)")
     a.add_argument("--lon", default=None, help="points: the longitude column (degrees)")
     a.add_argument("--urban-col", default=None, help="points: the urban/rural column (U, R, urban or rural)")
@@ -1459,6 +1602,14 @@ def build_parser() -> argparse.ArgumentParser:
     rj.add_argument("--parent", default=None, help="the parent column's text, when the key appears under several")
     rj.set_defaults(func=cmd_data_reject)
     with_project(dsub.add_parser("list", help="the datasets and their checks")).set_defaults(func=cmd_data_list)
+    for name, text in (("discard", "move an import no logged test used to build/discarded/ (restore undoes it)"),
+                       ("retire", "hide a dataset a logged test used from the pickers, keeping it"),
+                       ("restore", "un-retire a dataset, or put its last discard back")):
+        rm_ = with_project(dsub.add_parser(name, help=text))
+        rm_.add_argument("dataset")
+        if name == "restore":
+            rm_.add_argument("--folder", default=None, help="the discard to put back (build/discarded/<date>/<key>)")
+        rm_.set_defaults(func=cmd_data_remove)
     xc = sub.add_parser("crosswalk", help="compare an older or newer boundary set with the frame")
     xsub = xc.add_subparsers(dest="crosswalk_command", required=True, metavar="action")
     xa = with_project(xsub.add_parser("add", help="build a crosswalk from old polygons"))
@@ -1484,11 +1635,18 @@ def build_parser() -> argparse.ArgumentParser:
     ck.add_argument("name", choices=list(CHECKS), metavar="CHECK", help="one of: " + ", ".join(CHECKS))
     ck.add_argument("options", nargs="*", help="name=value options, such as x=0, q=0.25, w=1,-1 or pick=0,1")
     ck.add_argument("--compact", action="store_true", help="one line of JSON")
+    ck.add_argument("--show-p", action="store_true", help="show p-values withheld below 10 residual df of the fit")
     ck.set_defaults(func=cmd_check)
     x = with_project(sub.add_parser("export", help="write a replication package: README, data, code, results"))
     x.add_argument("out_dir", help="the folder to write (new or empty)")
     x.add_argument("--zip", action="store_true", help="also write OUT_DIR.zip holding the folder")
     x.set_defaults(func=cmd_export)
+    bd = with_project(sub.add_parser("bundle", help="the datasets in a zip for a co-author, checked against sources.tsv"))
+    bd.add_argument("items", nargs="*", metavar="[add] ZIP", help="OUT.zip to write, or: add BUNDLE.zip to take in")
+    bd.set_defaults(func=cmd_bundle)
+    rpt = with_project(sub.add_parser("report", help="a problem report to attach to an issue, names redacted (nothing is sent)"))
+    rpt.add_argument("--out", default=None, help="write the report to this file (default: print it)")
+    rpt.set_defaults(func=cmd_report)
     lg = sub.add_parser("log", help="check or upgrade the analysis log's hash chain")
     lsub = lg.add_subparsers(dest="log_command", required=True, metavar="action")
     lv = with_project(lsub.add_parser("verify", help="recompute the hash chain; report the first broken line"))
@@ -1499,6 +1657,12 @@ def build_parser() -> argparse.ArgumentParser:
     la = with_project(lsub.add_parser("adjust", help="Holm, Bonferroni or Benjamini-Yekutieli beside BH, per test"))
     la.add_argument("--method", choices=("holm", "bonferroni", "by"), default="holm")
     la.set_defaults(func=cmd_log_adjust)
+    with_project(lsub.add_parser("repair", help="move a torn last line aside (analyses/log.torn-<date>.jsonl)")
+                 ).set_defaults(func=cmd_log_repair)
+    lm = with_project(lsub.add_parser("merge-driver", help="merge two analysis logs (git runs it), or --install it"))
+    lm.add_argument("files", nargs="*", help="%%O %%A %%B [%%P]: the base, ours (written over), theirs, the path")
+    lm.add_argument("--install", action="store_true", help="add the .gitattributes line and this repository's config")
+    lm.set_defaults(func=cmd_log_merge_driver)
     pa = sub.add_parser("paper", help="a regression table, the what-was-tried appendix, a methods paragraph, "
                                       "numbers.tex")
     psub = pa.add_subparsers(dest="paper_command", required=True, metavar="action")
@@ -1604,7 +1768,17 @@ def build_parser() -> argparse.ArgumentParser:
     cog.add_argument("course", help="the course folder")
     cog.add_argument("submissions", nargs="+", help="packages: folders or .zip files")
     cog.add_argument("--out", default=None, help="write the gradebook as CSV to this file")
-    for sp_ in (con, cot, cog):
+    cop = with_project(cosub.add_parser("pack", help="a student's project: the course project with the sheet and "
+                                                     "without your tests"))
+    cop.add_argument("course", help="the course folder")
+    cop.add_argument("out", help="a new or empty folder for the student's project")
+    coh = with_project(cosub.add_parser("handin", help="in a student's project: the zip to hand in, verified first"))
+    col = cosub.add_parser("lab", help="the forking-paths lab: the sample with a planted null outcome and its course")
+    col.add_argument("folder", help="a new or empty folder")
+    cod = with_project(cosub.add_parser("debrief", help="the lab's debrief from the students' zips"))
+    cod.add_argument("course", help="the lab's course folder")
+    cod.add_argument("folder", help="the folder of the students' zips")
+    for sp_ in (con, cot, cog, cop, coh, col, cod):
         sp_.set_defaults(func=cmd_course)
     vf_ = sub.add_parser("verify", help="referee mode: check a replication package (folder or .zip) without its project")
     vf_.add_argument("package", help="the package's folder or .zip")
@@ -1614,10 +1788,19 @@ def build_parser() -> argparse.ArgumentParser:
     vf_.add_argument("--timeout", type=float, default=300.0, help="seconds each script may run (default 300)")
     vf_.add_argument("--out", default=None, help="also write the report as Markdown to this file")
     vf_.set_defaults(func=cmd_verify)
+    cf = sub.add_parser("config", help="your own settings, outside every project")
+    cf = cf.add_subparsers(dest="config_command", required=True)
+    ci = cf.add_parser("initials", help="the initials new test ids take (rn-1, rn-2, ...)")
+    ci.add_argument("initials", nargs="?", default=None, help="1 to 6 letters; \"\" for none; omit to show them")
+    ci.set_defaults(func=cmd_config_initials)
     o = with_project(sub.add_parser("open", help="start the local server on the frame"))
     o.add_argument("--port", type=int, default=None)
-    o.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    o.add_argument("--no-browser", action="store_true", help="do not open a browser; open the one-time link it prints")
     o.set_defaults(func=cmd_open)
+    st = sub.add_parser("start", help="the start screen: recent projects, open a folder, the sample, New study")
+    st.add_argument("--port", type=int, default=None)
+    st.add_argument("--no-browser", action="store_true", help="do not open a browser; open the one-time link it prints")
+    st.set_defaults(func=cmd_start)
     return ap
 
 
@@ -1638,8 +1821,10 @@ def main(argv: list[str] | None = None) -> int:
     except (UsageError, proj.ProjectError, ProviderUnavailable, FetchError, BoundaryValidationError,
             FileNotFoundError) as e:
         kind = {ProviderUnavailable: "provider unavailable", FetchError: "download failed",
-                BoundaryValidationError: "invalid boundaries"}.get(type(e), "error")
+                BoundaryValidationError: "invalid boundaries"}.get(FetchError if isinstance(e, FetchError) else type(e), "error")
         print(f"anora: {kind}: {e}", file=sys.stderr, flush=True)
+        if getattr(args, "verbose", False) and getattr(e, "details", ""):   # PLAN_1_0 A6
+            print(f"Details: {e.details}", file=sys.stderr, flush=True)
         return EXIT_ERROR
 
 

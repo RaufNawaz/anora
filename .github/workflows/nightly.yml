@@ -1,0 +1,254 @@
+# The nightly run on main (Rauf's ruling of 26 December 2026; docs/PLAN_1_0.md, F2's daily run on main, and the
+# whole suite that line 81 leaves to the nightly). F2's three jobs, the python one widened to the whole suite a runner
+# can run: python (the lock, lint, every test but the Stata, R and network ones, slow hexagon goldens included, and
+# the goldens guard), web (typecheck, map classes, build) and browser (every browser check script that runs on the CI
+# project, the sample, on Chromium then WebKit, each on a fresh copy with its own server, three times, red if any run
+# is: tools/ci/browser_checks.sh, whose header lists them). PLAN_1_0's 0.5 matrix adds full (macOS arm64 and Windows
+# x64): the whole suite with R, and the web build and its checks (below, with what is not yet verified).
+# The plan's other quality gates (PLAN_1_0 "Daily on main" and "Weekly"): wheel, daily, A1's check (tools/check_wheel.sh:
+# the wheel with the map inside, installed into a fresh folder with the constraints file, `anora demo`, `anora open`,
+# the page served); audit, weekly (Mondays 04:41 UTC; the daily jobs skip that run): npm audit against its record (F9;
+# ci.yml runs it on every push too) and pip-audit on the Python constraints the release ships, exported from uv.lock;
+# canary, on the same weekly run: tools/ci/canary.py asks for every pinned URL (PLAN_1_0 P5), its report kept.
+# The wheel's check also reruns the sample's first test and verifies its exported package (A3).
+# A schedule runs on the default branch, main; a run by hand runs only from main, and runs every job.
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '41 4 * * 1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: The lock matches pyproject.toml
+        run: uv lock --check
+      - name: Install from the lock
+        run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
+      - name: Lint
+        run: uv run --locked ruff check src tests
+      - name: The manual, with --strict (a broken link fails it; manual/mkdocs.yml)
+        run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
+      - name: TeX Live, so the composed table is compiled (tests/unit/test_paper_composer.py, which runs where CI is set)
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends texlive-latex-base texlive-latex-recommended
+      - name: The whole suite but Stata, R and network (the slow hexagon goldens included)
+        run: uv run --locked pytest -q -m "not stata and not rlang and not network"
+      - name: Goldens guard
+        run: uv run --locked pytest -q tests/unit/test_guard.py
+
+  web:
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '41 4 * * 1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --prefix web
+      - run: npm run --prefix web typecheck
+      - run: npm run --prefix web check:classes
+      - run: npm run --prefix web build
+
+  # PLAN_1_0 0.5, the nightly matrix: macOS arm64 and Windows x64, each running the whole Python suite with R (the
+  # slow hexagon goldens included; network tests left out, as above) on the locked environment, then the web build
+  # and its checks. R is the one the reruns use: Rscript on the PATH (setup-r puts it there), with sandwich and lmtest,
+  # the only packages the generated R loads (anora.codegen.runlocal.R_INSTALLABLE); a step fails the job when Anora
+  # cannot find either, so the rlang tests never pass by skipping. Stata is not available on GitHub's hosted runners
+  # (it needs a licence), so the stata tests are left out here and run on Rauf's machines before each tag.
+  # Not verified until the first run (written and checked on Linux only: the YAML loads and actionlint passes; every
+  # command but the R install ran there, with R 4.3.3 and Ubuntu's sandwich 3.1-0 and lmtest 0.9-40, the rlang tests
+  # passing): the runner labels, the R install (setup-r's R 4.5.2, the packages as CRAN's binaries; versions are not
+  # pinned, since an archived version would be built from source and lmtest needs a Fortran compiler the macOS runner
+  # lacks), Anora's R and program search on these systems, the locked wheels on both, and the whole suite there.
+  full:
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '41 4 * * 1'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: Install from the lock
+        run: uv sync --frozen --python 3.12 --extra geo --extra server --extra dev
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: "4.5.2"
+          use-public-rspm: true
+      - name: R's packages for the reruns, as Anora's own install asks for them (runlocal.r_install)
+        run: Rscript -e 'install.packages(c("sandwich", "lmtest")); for (p in c("sandwich", "lmtest")) cat(p, format(packageVersion(p)), "\n")'
+      - name: Anora finds R and both packages (else the rlang tests would skip)
+        run: >-
+          uv run --frozen python -c "from anora.codegen import runlocal; from anora.external import find_rscript;
+          r = find_rscript(); assert r, 'Rscript not found'; m = runlocal.r_missing(str(r), runlocal.R_INSTALLABLE);
+          assert not m, f'R lacks {m}'; print('R:', r)"
+      - name: The manual, with --strict (tests/unit/test_manual.py reads the built site)
+        run: uv run --frozen --only-group docs mkdocs build --strict -f manual/mkdocs.yml
+      - name: The whole suite with R, but Stata and network (the slow hexagon goldens included)
+        # No TeX here: CI is emptied so the composed table's compile skips, as on any machine without pdflatex; it is
+        # compiled on Linux (ci.yml and the python job above).
+        env:
+          CI: ""
+        run: uv run --frozen pytest -q -m "not stata and not network"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --prefix web
+      - run: npm run --prefix web typecheck
+      - run: npm run --prefix web check:api
+      - run: npm run --prefix web check:sheet
+      - run: npm run --prefix web check:order
+      - run: npm run --prefix web build
+
+  browser:
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '41 4 * * 1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      PORT: "8850"
+      PROJECT: /tmp/ci/sample
+      NO_PLAN_BASE: /tmp/ci/testland
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            tools/browser/package-lock.json
+      - name: Build the map
+        run: |
+          npm ci --prefix web
+          npm run --prefix web build
+      - name: Install from the lock
+        run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
+      - name: The manual (verify_report.cjs opens it from Settings, About)
+        run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
+      - name: Playwright, Chromium and WebKit
+        run: |
+          npm ci --prefix tools/browser
+          npx --prefix tools/browser playwright install --with-deps chromium webkit
+      - name: The CI project, anora demo's sample; Testland for the four checks that write a plan of their own
+        run: |
+          uv run --locked anora demo "$PROJECT"
+          uv run --locked python tools/ci/make_ci_project.py "$NO_PLAN_BASE"
+      - name: The browser checks on Chromium (SwiftShader), then WebKit, 3 of 3 (each run on fresh copies)
+        env:
+          NODE_PATH: tools/browser/node_modules
+          VERIFY_SOFTWARE_GL: "1"
+          VERIFY_FIXTURE: web/scripts/fixtures/sample.json
+          VERIFY_ENGINES: chromium webkit
+        run: |
+          failed=""
+          for i in 1 2 3; do
+            tools/ci/browser_checks.sh "$PROJECT" "shots/run$i" || failed="$failed run$i"
+          done
+          [ -z "$failed" ] || { echo "red:$failed" >&2; exit 1; }
+      - name: Keep the screenshots and the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-browser-shots
+          path: |
+            shots/*/*/shots
+            shots/*/*/*.log
+            shots/*/*/out.txt
+          retention-days: 7
+
+  wheel:
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '41 4 * * 1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --prefix web
+      - run: npm run --prefix web build
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: The manual, which the wheel carries (hatch_build.py)
+        run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
+      - name: The wheel installs with the constraints file and serves the sample (A1's check)
+        run: tools/check_wheel.sh "$RUNNER_TEMP/wheel"
+
+  audit:
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '17 3 * * *'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+      - name: npm audit against docs/findings/npm_audit_2027-01.md
+        run: |
+          npm audit --prefix web --omit=dev --json > "$RUNNER_TEMP/audit.json" || true
+          node tools/ci/audit_compare.cjs docs/findings/npm_audit_2027-01.md < "$RUNNER_TEMP/audit.json"
+      - name: pip-audit on the constraints the release ships (release.yml's export of uv.lock; every line pinned)
+        run: |
+          uv export --locked --format requirements-txt --no-hashes --extra geo --extra server --no-emit-project \
+            -o "$RUNNER_TEMP/constraints.txt"
+          uvx pip-audit -r "$RUNNER_TEMP/constraints.txt" --no-deps --disable-pip
+
+  canary:
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '17 3 * * *'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - name: Install from the lock (the canary reads the boundary providers' addresses by import)
+        run: uv sync --locked --python 3.12 --extra geo
+      - name: Every pinned URL answers, and every pinned SHA-256 and size still match (tools/ci/canary.py)
+        run: uv run --locked python tools/ci/canary.py --json "$RUNNER_TEMP/canary.json"
+      - name: Keep the canary's report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: canary-report
+          path: ${{ runner.temp }}/canary.json
+          if-no-files-found: ignore
+          retention-days: 30

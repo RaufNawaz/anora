@@ -228,6 +228,21 @@ What the researcher sees:
   came from if any). Runs of edited code are not in the Benjamini-Hochberg family, because Anora
   cannot know what a hand-written script tested; the "what was tried" appendix states their count in
   its disclosure sentence.
+- **Opening a check is logged too** (decision 7, docs/VISION_1_0.md; Rauf, 27 December 2026: as
+  called, in the beta). An on-demand check the app shows (in "All checks", from a Next check or the
+  palette) appends an `event` line through `append_event`, `"event": "check-viewed"`: the check's
+  registry key (`check`), the test's id (`of`), its arguments as asked (`params`) and the SHA-256 of
+  the result as shown, as canonical JSON (`sha256`). No statistic is written and nothing a test shows
+  changes: no p-value, no Benjamini-Hochberg family, no Tries (`read_log` folds only `hide`). Why: so
+  the log says which checks a result was looked at with, not only which tests were run. Call: once per
+  result, i.e. the same check, test, arguments and SHA-256 are written once per server session (the
+  launch's, kept per project folder, so `anora start` mounting a project again writes nothing new); a
+  refused check, a request that would not pass the write guard as a change (no cookie of this launch's,
+  another site's Origin or Sec-Fetch-Site: served, not recorded), a read-only project and a v1 log get
+  no line; checks asked through `anora check` or the Python API are not recorded in the beta. Review counts them per person as "checks opened"; the
+  replication package's README and the appendix's disclosure name them when there are any
+  (`src/anora/analysis/checkview.py`). The verifier needs no change: it checks every line's hash and
+  `prev` whatever its kind, so the log format stays as it is.
 - **Variables come back.** After a run that finished, Anora reads the table back and compares it
   with what it handed in. Lines Anora appends to the run save the table (`runlocal` appends printing
   lines to Stata and R code today; Python has no such tail yet and gets one here):
@@ -309,7 +324,7 @@ What the researcher sees:
   - The builder reads each provider's current API documentation before writing an adapter; model
     names are typed or listed from the provider, never hard-coded.
 - **The key.** Call: kept in a file in the user's own settings folder (outside every project), or
-  read from an environment variable. It is never written to the project folder, the log, a recipe,
+  read from an environment variable. (Replaced on 26 December 2026 by Rauf: Call 17, the key in the OS keychain.) It is never written to the project folder, the log, a recipe,
   the output of a run, or an export. The page sends it once to the local server and does not keep
   it.
 - **Where calls are made.** The local server calls the provider (`httpx`). The first time, and on
@@ -380,5 +395,30 @@ What the researcher sees:
 15. A code-made variable is blinded when its file's text names a blinded variable.
 16. The scripting API and command line start refusing blinded variables (they do not today).
 9. Prompts and replies are not stored; tool calls are.
-10. The key lives in the user's settings folder or an environment variable.
+10. The key lives in the user's settings folder or an environment variable. **Replaced on 26 December 2026 by Rauf:
+    Call 17.**
 11. Anora as an MCP server waits.
+17. **The key lives in the OS keychain** (Rauf, 26 December 2026, PLAN_1_0 0.4; replaces Call 10). Built as follows.
+    - Through the `keyring` package (in the `ai` extra, which the `server` extra brings, so every install that can
+      serve the AI panel has it): the macOS Keychain, Windows Credential Manager, or the Secret Service (GNOME Keyring,
+      KWallet) on Linux, under service `anora`, account `ai-key`. `ai.json` in the settings folder keeps the provider,
+      model, address and notice, and says `"key_store": "keychain"`.
+    - **The fallback.** Only when no keychain backend exists (headless Linux without a Secret Service, or `keyring`
+      not installed) does `ai.json` hold the key, as before (owner-only, 0600). A keychain that exists but refuses
+      (locked, no D-Bus session) is said in one sentence and nothing is saved; the key is never put in the file
+      instead.
+    - **The move.** A key an older Anora wrote into `ai.json` is written into the keychain the first time the
+      connection is read where a keychain exists, read back, and only when the read-back matches is the file
+      rewritten without it. A read-back that differs leaves the file as it was (and takes the keychain's copy out).
+    - The provider's environment variable still stands in for a key when neither holds one. Disconnect deletes
+      `ai.json` and the keychain's entry; connecting another provider or address without a key drops the old one's.
+    - **What the page says.** The AI panel (Settings › AI) names the place: "The key is in the macOS Keychain." (or
+      Windows Credential Manager, the system keyring), or "The key is in ai.json in your settings folder (this system
+      has no keychain Anora can use)."; the connect form says where a key typed now will go (`keychain` in
+      `GET /api/ai`). The key is never sent back to the page, written to the log, or put in a problem report.
+    - Checked by `tests/unit/test_ai_keychain.py` on an in-memory keyring backend (the key in the keychain and not
+      the file, the move and its read-back, a refusing keychain, disconnect) and `tests/unit/test_report.py` (the key
+      in neither the file's nor the keychain's case appears in a report). **Not checked:** the real macOS Keychain
+      and Windows Credential Manager, and the Secret Service on a Linux desktop, cannot be reached in the sandbox the
+      build ran in (headless Linux, where keyring finds no backend and the file is used); they are to be tried on
+      Rauf's Mac and the Windows laptop.

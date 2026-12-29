@@ -1,8 +1,9 @@
 // The map: MapLibre draws the basemap and the admin outlines; deck.gl draws the hexagons,
 // interleaved into MapLibre's own layer stack so the cells sit under the basemap's place labels.
 //
-// The basemap (OpenFreeMap, fetched and edited so it does not compete with the frame) is in
-// basemap.ts; the test hooks verify.cjs reads are in mapDebug.ts.
+// The basemap (Natural Earth, bundled with Anora; or OpenFreeMap if chosen in Settings, fetched and
+// edited so it does not compete with the frame; or none, the plain map) is in basemap.ts; the test
+// hooks verify.cjs reads are in mapDebug.ts.
 //
 // Every admin level has its own GeoJSON source and layers, added once, when its data first
 // arrives; a level switch only flips which level's layers are visible. Levels 0 and 1, drawn as
@@ -46,9 +47,11 @@ import type { Theme } from "./theme";
 import { prefersReducedMotion } from "./theme";
 import type { BasemapStatus, BBox, HoverInfo, Selection } from "./types";
 import {
-  applyBasemap, BASEMAP_SOURCE, cssVar, loadBasemap, M_BOTTOM, M_TOP, marker, MODULE_T0, plainParts, restrain,
-  STYLE_WAIT_MS, styleCache, type BasemapParts,
+  applyBasemap, BASEMAP_SOURCE, bundledParts, chosenSource, cssVar, loadBasemap, M_BOTTOM, M_TOP, marker, MODULE_T0, plainParts,
+  restrain, STYLE_WAIT_MS, styleCache, type BasemapParts, type BasemapSource,
 } from "./basemap";
+import { countRequest } from "./ledger";
+import { useSettings, withoutUserCss } from "./settingsStore";
 import { installMapDebug, installMapIdle } from "./mapDebug";
 
 const SRC_RING = "anora-ring";
@@ -98,7 +101,12 @@ const TAP_SURE_PX = 48;
 const TAP_ZOOM = 2;
 
 export interface MapHandle {
-  fitBounds(b: BBox, padding: { top: number; right: number; bottom: number; left: number }): void;
+  /** Fit a box inside the padding; `keep`: refit comes back to it (until the camera is moved another way). */
+  fitBounds(b: BBox, padding: { top: number; right: number; bottom: number; left: number }, keep?: boolean): void;
+  /** Fit the kept box again in the map as it is now (a section opened or closed): the frame at first, or the
+   * last box fitted with `keep`; false, and nothing moves, once the person, an address or another fit has
+   * moved the camera since. */
+  refit(padding: { top: number; right: number; bottom: number; left: number }): boolean;
   /** Put the camera where an address says (Back, Forward, a pasted link). */
   jumpTo(center: [number, number], zoom: number): void;
   /** Move the map by this many CSS pixels (to bring a clicked unit out from under its card). */
@@ -167,6 +175,8 @@ interface Props {
   choropleth?: Choropleth | null;
   /** A third line for a unit's tooltip (compare two, composite), or null. */
   hoverDetail?: (id: string, level: number) => string | null;
+  /** Software WebGL (PLAN_1_0 0.3): the units as outlines, their plain tint off but for the hover; a choropleth still fills. */
+  outlines?: boolean;
 }
 
 setWorkerUrl(maplibreWorkerUrl);
@@ -204,6 +214,14 @@ function composeStyle(parts: BasemapParts): StyleSpecification {
 
 // --- tokens -----------------------------------------------------------------------------------
 
+/** The basemap `p` built again from the tokens as they read now: under withoutUserCss, the app's own colours, which a
+ * PNG figure's copy of the map takes token by token (a PNG figure ignores user CSS). */
+function partsAgain(p: BasemapParts): BasemapParts {
+  const raw = styleCache[p.theme];
+  if (p.kind === "style") return typeof raw === "object" ? restrain(raw, p.theme) : p;
+  return p.kind === "bundled" ? bundledParts(p.theme) : plainParts(p.theme, p.below.some((l) => l.id === "anora-coast"));
+}
+
 function cssNum(name: string, fallback: number): number {
   const raw = cssVar(name);
   const v = Number(raw);
@@ -216,6 +234,18 @@ function rgb(name: string, alpha: number): [number, number, number, number] {
   const n = parseInt(full, 16);
   if (!Number.isFinite(n) || full.length !== 6) return [128, 128, 128, alpha];
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255, alpha];
+}
+
+/** The hexagon layers' colours from the tokens, by layer id (a PNG figure reads them under withoutUserCss). The cells'
+ * tint is a little stronger than a unit's fill, since there are no outlines to carry the area at country zoom (light
+ * 0.12, dark 0.24). */
+function cellColours(lineAlpha: number) {
+  const op = cssNum("--map-fill-opacity", 0.07);
+  return {
+    cells: { getFillColor: rgb("--map-fill", Math.round(255 * Math.min(0.24, Math.max(op * 1.5, 0.12)))), getLineColor: rgb("--map-line", lineAlpha), highlightColor: rgb("--map-fill", 150) },
+    "cell-selected-casing": { getLineColor: rgb("--map-select-casing", 255) },
+    "cell-selected": { getLineColor: rgb("--map-select", 255) },
+  };
 }
 
 // --- line weights -----------------------------------------------------------------------------
@@ -404,14 +434,18 @@ export default function MapView(p: Props) {
   const mapRef = useRef<MlMap | null>(null);
   const overlayRef = useRef<MapboxOverlay | null>(null);
   const attributionRef = useRef<AttributionControl | null>(null);
-  /** The credit the attribution control was made with (it cannot be changed on a made control). */
+  /** The credit and basemap line the attribution control was made with (it cannot be changed on a made control). */
   const attributionCredit = useRef<string | undefined>(undefined);
   const scaleRef = useRef<ScaleControl | null>(null);
   const styleReady = useRef(false);
   /** The basemap as now applied to the map. */
   const applied = useRef<BasemapParts | null>(null);
   const basemapGen = useRef(0);   // bumped per basemap request: a style arriving after a newer request is dropped
-  const tileSeen = useRef(false);
+  const tileSeen = useRef(false);   // a tile of the applied basemap's own sources has loaded
+  /** The bundled files could not be read: the plain map stands in for them. */
+  const bundledFailed = useRef(false);
+  /** The choice in Settings at the last syncBasemap: choosing OpenFreeMap again asks for it again. */
+  const lastChoice = useRef<BasemapSource | null>(null);
   const hovered = useRef<{ source: string; id: string | number } | null>(null);
   const levels = useRef(new Map<number, LevelData>());
   /** The level whose layers are shown (null: none, e.g. at the hexagons). */
@@ -429,11 +463,17 @@ export default function MapView(p: Props) {
   const cancelLater = useRef<(() => void) | null>(null);
   /** MapLibre frames rendered, for the test hook. */
   const renders = useRef(0);
+  /** The hexagons' hover events, for the test hook (mapDebug.ts): a check waits for the event, not for time. */
+  const hexHovers = useRef<{ count: number; x: number; y: number; title: string | null }>({ count: 0, x: -1, y: -1, title: null });
+  /** The box refit comes back to (the frame, or the last fit kept), until the camera is moved another way. */
+  const kept = useRef<BBox | null>(null);
   /** The choropleth's share of its opacity (0 to 1): a column just drawn fades in. */
   const dataFade = useRef(1);
   const fadeFrame = useRef(0);
   const latest = useRef(p);
   latest.current = p;
+  /** The basemap chosen in Settings (read through chosenSource; this re-renders on a change). */
+  const basemapChoice = useSettings().basemapSource;
   /** Bumped after every basemap change, so deck.gl layers are rebuilt with the theme's colours. */
   const [styleVersion, setStyleVersion] = useState(0);
   /** The camera, rounded: deck.gl paint that depends on zoom is recomputed when this changes. */
@@ -445,18 +485,31 @@ export default function MapView(p: Props) {
   const isHex = p.level === "hexagons";
 
   useImperativeHandle(p.handle, () => ({
-    fitBounds(b, padding) {
+    fitBounds(b, padding, keep = false) {
       const map = mapRef.current;
       if (!map) return;
       const [w, s, e, n] = b;
+      kept.current = keep ? b : null;
+      // The container may have just changed size (a section opened): measured now, not at the next frame.
+      map.resize();
       map.fitBounds([[w, s], [e, n]], {
         padding, maxZoom: 11, duration: prefersReducedMotion() ? 0 : 450,
       });
     },
+    refit(padding) {
+      const map = mapRef.current;
+      const b = kept.current;
+      if (!map || !b) return false;
+      map.resize();
+      map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding, maxZoom: 11, duration: prefersReducedMotion() ? 0 : 450 });
+      return true;
+    },
     jumpTo(center, zoom) {
+      kept.current = null;
       mapRef.current?.jumpTo({ center, zoom });
     },
     panBy(dx, dy) {
+      kept.current = null;
       mapRef.current?.panBy([dx, dy], { duration: prefersReducedMotion() ? 0 : 300 });
     },
     project(lngLat) {
@@ -482,23 +535,34 @@ export default function MapView(p: Props) {
       Object.assign(box.style, { position: "fixed", left: "-100000px", top: "0", width: `${w}px`, height: `${h}px`, pointerEvents: "none" });
       document.body.append(box);
       // A second map on a copy of the style, so the one on screen never moves or blinks; only
-      // this copy keeps its drawing buffer, so its frame can be read once it is drawn.
+      // this copy keeps its drawing buffer, so its frame can be read once it is drawn. A PNG figure ignores user CSS:
+      // the copy's colours, the hatch's and the hexagons' are read again, token by token, with the person's CSS and
+      // accent set aside (withoutUserCss).
+      const [hatch, cells] = withoutUserCss(() => [hatchImage(), cellColours(alphaKept.current)] as const);
       const m = new MlMap({
-        container: box, style: map.getStyle(), interactive: false, attributionControl: false, fadeDuration: 0,
+        container: box, style: map.getStyle(), interactive: false, attributionControl: false, fadeDuration: 0, transformRequest: countRequest,
         pixelRatio: ratio, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
         bounds: [[b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]], fitBoundsOptions: { padding: 0 },
       });
+      const once = (ev: "style.load" | "idle") => new Promise<void>((resolve) => {
+        const t = window.setTimeout(resolve, 30000);
+        m.once(ev, () => { window.clearTimeout(t); resolve(); });
+      });
       try {
         m.on("styleimagemissing", (e) => {
-          if (e.id === HATCH && !m.hasImage(HATCH)) m.addImage(HATCH, hatchImage(), { pixelRatio: 2 });
+          if (e.id === HATCH && !m.hasImage(HATCH)) m.addImage(HATCH, hatch, { pixelRatio: 2 });
         });
         patchTransform(m);
         // The hexagons: deck.gl's layers cloned onto the copy (custom layers are not in a style).
-        if (deckLayers.current.length) m.addControl(new MapboxOverlay({ interleaved: true, layers: deckLayers.current.map((l) => l.clone({})) }));
-        await new Promise<void>((resolve) => {
-          const t = window.setTimeout(resolve, 30000);
-          m.once("idle", () => { window.clearTimeout(t); resolve(); });
+        if (deckLayers.current.length) {
+          m.addControl(new MapboxOverlay({ interleaved: true, layers: deckLayers.current.map((l) => l.clone((cells as Record<string, object>)[l.id] ?? {})) }));
+        }
+        await once("style.load");
+        withoutUserCss(() => {
+          if (applied.current) applyBasemap(m, applied.current, partsAgain(applied.current));
+          paintFrame(m);
         });
+        await once("idle");
         await new Promise<void>((resolve) => { m.once("render", () => resolve()); m.triggerRepaint(); });
         const out = document.createElement("canvas");
         const src = m.getCanvas();
@@ -568,8 +632,12 @@ export default function MapView(p: Props) {
       return;
     }
     map.setPaintProperty(fillOf(n), "fill-color", cssVar("--map-fill"));
-    map.setPaintProperty(fillOf(n), "fill-opacity",
-      ["case", HOVER, cssNum("--map-fill-hover-opacity", 0.2), cssNum("--map-fill-opacity", 0.07)]);
+    map.setPaintProperty(fillOf(n), "fill-opacity", plainOpacity());
+  }
+
+  /** The plain fill's opacity: the hover's, else the tint's, or none when the units are drawn as outlines. */
+  function plainOpacity(): ExpressionSpecification {
+    return ["case", HOVER, cssNum("--map-fill-hover-opacity", 0.2), latest.current.outlines ? 0 : cssNum("--map-fill-opacity", 0.07)];
   }
 
   /** The choropleth on its level's fill, every other level plain, and the hatch over the units
@@ -620,7 +688,7 @@ export default function MapView(p: Props) {
       id: fillOf(n), type: "fill", source: srcOf(n), layout: { visibility: "none" },
       paint: {
         "fill-color": cssVar("--map-fill"),
-        "fill-opacity": ["case", HOVER, cssNum("--map-fill-hover-opacity", 0.2), cssNum("--map-fill-opacity", 0.07)],
+        "fill-opacity": plainOpacity(),
       },
     }, M_FILLS_END);
     map.addLayer({
@@ -764,18 +832,31 @@ export default function MapView(p: Props) {
 
   // --- the basemap ----------------------------------------------------------------------------
 
+  /** The basemap's line in the map's footer when its credit does not say it: "Basemap: none" on the
+   * plain map, and the fallback when OpenFreeMap was chosen but could not be fetched. */
+  function basemapLine(): string | undefined {
+    const parts = applied.current;
+    if (parts?.kind === "plain") return "Basemap: none";
+    if (parts?.kind === "bundled" && chosenSource() === "openfreemap" && styleCache[parts.theme] === "failed") {
+      return "Basemap: Natural Earth (OpenFreeMap could not be reached)";
+    }
+    return undefined;
+  }
+
   /** One attribution control while there is something to credit: the basemap, or the boundaries
-   * (so a screenshot carries their credit even offline). Bottom corners stack the newest control
-   * on top, so the scale bar is put back above it. */
+   * (so a screenshot carries their credit even offline). It is the map's footer, so the basemap's
+   * line goes in it too (no pill). Bottom corners stack the newest control on top, so the scale bar
+   * is put back above it. */
   function syncAttribution(map: MlMap) {
-    const credit = latest.current.credit || undefined;
-    const want = applied.current?.kind === "style" || !!credit;
+    const lines = [basemapLine(), latest.current.credit || undefined].filter((t): t is string => !!t);
+    const credit = lines.length ? lines.join("\n") : undefined;
+    const want = !!applied.current || !!credit;
     if (attributionRef.current && (!want || attributionCredit.current !== credit)) {
       map.removeControl(attributionRef.current);
       attributionRef.current = null;
     }
     if (!want || attributionRef.current) return;
-    attributionRef.current = new AttributionControl({ compact: true, customAttribution: credit });
+    attributionRef.current = new AttributionControl({ compact: true, customAttribution: lines });
     attributionCredit.current = credit;
     map.addControl(attributionRef.current, "bottom-left");
     if (scaleRef.current) {
@@ -784,53 +865,99 @@ export default function MapView(p: Props) {
     }
   }
 
-  /** Bring the basemap in line with the theme: now if its style is here, else when it arrives. */
+  /** The status of a basemap whose own tiles have loaded: the bundled one is the fallback while
+   * OpenFreeMap, chosen, is still on its way ("loading") or could not be fetched; the plain map is
+   * "unavailable" unless "None" was chosen. */
+  function shownStatus(parts: BasemapParts): BasemapStatus {
+    const choice = chosenSource();
+    if (parts.kind === "plain") return choice === "none" ? "loaded" : "unavailable";
+    if (parts.kind === "style" || choice === "bundled") return "loaded";
+    return styleCache[latest.current.theme] === "failed" ? "fallback" : "loading";
+  }
+
+  /** Say the basemap's status, and put its line in the footer. */
+  function report(map: MlMap, status: BasemapStatus) {
+    syncAttribution(map);
+    latest.current.onBasemap(status);
+  }
+
+  /** The basemap drawn without OpenFreeMap: the bundled one, or the plain map if its files are missing. */
+  function localParts(theme: Theme): BasemapParts {
+    return bundledFailed.current ? plainParts(theme, false) : bundledParts(theme);
+  }
+
+  /** Put `to` in place of `from` on the map (the frame is not touched), and say so. */
+  function swapBasemap(map: MlMap, from: BasemapParts, to: BasemapParts) {
+    const hadTiles = from.kind === to.kind && tileSeen.current;
+    if (from.kind !== to.kind) tileSeen.current = false;
+    applyBasemap(map, from, to);
+    applied.current = to;
+    paintFrame(map);
+    setStyleVersion((v) => v + 1);
+    if (import.meta.env.DEV) console.info(`basemap (${to.theme}, ${to.kind}): hid ${to.hidden.length} layers:`, to.hidden.join(", "));
+    report(map, hadTiles ? shownStatus(to) : "loading");
+  }
+
+  /** Bring the basemap in line with the theme and the choice in Settings: the bundled one (or the
+   * plain map) at once; OpenFreeMap now if its style is here, else when it arrives (the bundled one
+   * meanwhile). */
   function syncBasemap(map: MlMap, retry = true) {
     const cur = latest.current;
     const theme = cur.theme;
     const gen = ++basemapGen.current;
     const from = applied.current;
     if (!from || !styleReady.current) return;
-    // Switching to a theme whose style failed before asks for it again, through the late-arrival
-    // path below (whose own call back does not, so a second failure ends on the plain background).
-    if (retry && from.theme !== theme && styleCache[theme] === "failed") delete styleCache[theme];
+    const choice = chosenSource();
+    const choiceChanged = lastChoice.current !== choice;
+    lastChoice.current = choice;
+    if (choice !== "openfreemap") {
+      const to = choice === "none" ? plainParts(theme, !bundledFailed.current) : localParts(theme);
+      if (from.kind !== to.kind || from.theme !== theme) swapBasemap(map, from, to);
+      else report(map, tileSeen.current ? shownStatus(from) : "loading");
+      return;
+    }
+    const later = () => loadBasemap(theme).then(() => {
+      if (gen === basemapGen.current && mapRef.current === map) syncBasemap(map, false);
+    });
+    // Switching to a theme whose style failed before, or choosing OpenFreeMap again, asks for it
+    // again, through the late-arrival path below (whose own call back does not, so a second failure
+    // ends on the bundled basemap).
+    if (retry && (from.theme !== theme || choiceChanged) && styleCache[theme] === "failed") delete styleCache[theme];
     const cached = styleCache[theme];
+    if (from.kind === "plain" && !bundledFailed.current && (cached === undefined || cached === "failed")) {
+      // From the plain map ("None" was chosen) to OpenFreeMap: the local basemap while it comes.
+      swapBasemap(map, from, localParts(theme));
+      if (cached === undefined) later();
+      return;
+    }
     if (from.theme === theme && (from.kind === "style" || cached === "failed" || cached === undefined)) {
-      if (cached === "failed" && from.kind === "plain") cur.onBasemap("unavailable");
-      if (cached === undefined && from.kind === "plain") {
-        loadBasemap(theme).then(() => {
-          if (gen === basemapGen.current && mapRef.current === map) syncBasemap(map, false);
-        });
+      if (cached === "failed" && from.kind !== "style") report(map, tileSeen.current ? shownStatus(from) : "loading");
+      if (cached === undefined && from.kind !== "style") {
+        report(map, "loading");
+        later();
       }
       return;
     }
     if (cached === undefined) {
-      // The other theme's style is still on its way: the frame takes the theme's colours now and
-      // the basemap follows when its style arrives.
-      paintFrame(map);
-      setStyleVersion((v) => v + 1);
-      cur.onBasemap("loading");
-      loadBasemap(theme).then(() => {
-        if (gen === basemapGen.current && mapRef.current === map) syncBasemap(map, false);
-      });
+      // The other theme's style is still on its way: the frame (and the bundled basemap) take the
+      // theme's colours now and OpenFreeMap follows when its style arrives.
+      if (from.kind !== "style") swapBasemap(map, from, localParts(theme));
+      else {
+        paintFrame(map);
+        setStyleVersion((v) => v + 1);
+      }
+      report(map, "loading");
+      later();
       return;
     }
-    const to = cached === "failed" ? plainParts(theme) : restrain(cached, theme);
-    const hadTiles = from.kind === "style" && tileSeen.current;
-    if (from.kind !== "style") tileSeen.current = false;
-    applyBasemap(map, from, to);
-    applied.current = to;
-    paintFrame(map);
-    setStyleVersion((v) => v + 1);
-    if (import.meta.env.DEV) console.info(`basemap (${theme}): hid ${to.hidden.length} layers:`, to.hidden.join(", "));
-    syncAttribution(map);
-    cur.onBasemap(to.kind === "style" ? (hadTiles ? "loaded" : "loading") : "unavailable");
+    swapBasemap(map, from, cached === "failed" ? localParts(theme) : restrain(cached, theme));
   }
 
   // --- the map --------------------------------------------------------------------------------
 
-  // Create the map once: on the theme's basemap if its style is here within STYLE_WAIT_MS of this
-  // module loading, else on the plain background (the basemap is then put in when it arrives).
+  // Create the map once: on the bundled basemap (the plain map with "None" chosen), or, with OpenFreeMap chosen, on its style if it is
+  // here within STYLE_WAIT_MS of basemap.ts loading, else on the bundled one (OpenFreeMap is then put
+  // in when it arrives).
   useEffect(() => {
     const el = container.current;
     if (!el) return;
@@ -846,8 +973,9 @@ export default function MapView(p: Props) {
     const create = (raw: StyleSpecification | null) => {
       if (cancelled) return;
       const { project, initialView, theme } = latest.current;
-      const parts = raw ? restrain(raw, theme) : plainParts(theme);
+      const parts = raw ? restrain(raw, theme) : chosenSource() === "none" ? plainParts(theme) : bundledParts(theme);
       applied.current = parts;
+      lastChoice.current = chosenSource();
       const b = project.bounds;
       let m: MlMap;
       try {
@@ -855,6 +983,7 @@ export default function MapView(p: Props) {
           container: el,
           style: composeStyle(parts),
           attributionControl: false,
+          transformRequest: countRequest,     // the network ledger counts what the basemap asks of another host
           dragRotate: false,
           pitchWithRotate: false,
           touchPitch: false,
@@ -871,6 +1000,12 @@ export default function MapView(p: Props) {
         latest.current.onFatal?.("This map needs WebGL, which this browser could not start. Turn on hardware acceleration in the browser's settings, or open the page in another browser.");
         return;
       }
+      // Opened on the frame (not on an address's view): a section opening refits it to the space left.
+      kept.current = !(initialView.center && initialView.zoom !== undefined) && b ? b : null;
+      // A pan or zoom by the person (an event behind it) leaves the map where they put it.
+      m.on("movestart", (e) => {
+        if ((e as { originalEvent?: unknown }).originalEvent) kept.current = null;
+      });
       m.touchZoomRotate.disableRotation();
       m.keyboard.disableRotation();
       m.getCanvas().setAttribute("aria-label", "Map. Arrow keys pan, plus and minus zoom, Enter or Space selects what is at the centre.");
@@ -929,7 +1064,6 @@ export default function MapView(p: Props) {
       m.on("style.load", () => {
         styleReady.current = true;
         if (import.meta.env.DEV) console.info(`basemap (${parts.theme}, ${parts.kind}): hid ${parts.hidden.length} layers:`, parts.hidden.join(", "));
-        if (parts.kind === "plain" && styleCache[parts.theme] === "failed") latest.current.onBasemap("unavailable");
         syncFrame(m);
         syncSelection(m);
         setStyleVersion((v) => v + 1);
@@ -940,16 +1074,28 @@ export default function MapView(p: Props) {
       m.on("styleimagemissing", (e) => {
         if (e.id === HATCH && !m.hasImage(HATCH)) m.addImage(HATCH, hatchImage(), { pixelRatio: 2 });
       });
+      /** A source of the basemap now applied (or OpenFreeMap's, whose late errors are not the frame's). */
+      const basemapSource = (id: string | undefined) => !!id && (id === BASEMAP_SOURCE || id in (applied.current?.sources ?? {}));
       m.on("sourcedata", (e) => {
-        if (e.sourceId === BASEMAP_SOURCE && e.tile && !tileSeen.current) {
+        const parts = applied.current;
+        if (parts && e.sourceId in parts.sources && e.tile && !tileSeen.current) {
           tileSeen.current = true;
-          latest.current.onBasemap("loaded");
+          report(m, shownStatus(parts));
         }
       });
       m.on("error", (e) => {
         const sourceId = (e as unknown as { sourceId?: string }).sourceId;
-        if (sourceId === BASEMAP_SOURCE && !tileSeen.current) latest.current.onBasemap("unavailable");
-        else if (sourceId !== BASEMAP_SOURCE) console.warn("map:", e.error?.message ?? e);
+        const parts = applied.current;
+        if (!basemapSource(sourceId)) console.warn("map:", e.error?.message ?? e);
+        else if (parts?.kind === "bundled" && sourceId?.startsWith("anora-ne-")) {
+          // The bundled files are missing (a build without them): the plain map, said in the footer.
+          bundledFailed.current = true;
+          swapBasemap(m, parts, plainParts(parts.theme, false));
+        } else if (!tileSeen.current && parts?.kind === "style") {
+          // OpenFreeMap's tiles cannot be reached: as for its style, the local basemap, said in the footer.
+          styleCache[parts.theme] = "failed";
+          swapBasemap(m, parts, localParts(parts.theme));
+        }
       });
       m.on("render", () => {
         renders.current++;
@@ -1152,6 +1298,7 @@ export default function MapView(p: Props) {
         ringShown: () => ringShown.current,
         basemap: () => applied.current,
         renders: () => renders.current,
+        hexHovers: () => hexHovers.current,
         fillOf, lineOf, cellWidthPx,
         underFinger: tapUnit,
         choropleth: () => latest.current.choropleth ?? null,
@@ -1172,7 +1319,9 @@ export default function MapView(p: Props) {
 
     const theme = latest.current.theme;
     const cached = styleCache[theme];
-    if (cached !== undefined) {
+    if (chosenSource() !== "openfreemap") {
+      create(null);
+    } else if (cached !== undefined) {
       create(cached === "failed" ? null : cached);
     } else {
       const wait = Math.max(0, STYLE_WAIT_MS - (performance.now() - MODULE_T0));
@@ -1199,12 +1348,14 @@ export default function MapView(p: Props) {
       cellsShown.current = false;
       hovered.current = null;
       tileSeen.current = false;
+      lastChoice.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A theme switch: edit the basemap in place. (The app sets the theme on the document in a layout
-  // effect, before this effect runs; the colours are read from the document a microtask later.)
+  // A theme switch, or another basemap chosen in Settings: edit the basemap in place. (The app sets
+  // the theme on the document in a layout effect, before this effect runs; the colours are read from
+  // the document a microtask later.)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -1216,7 +1367,7 @@ export default function MapView(p: Props) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.theme]);
+  }, [p.theme, basemapChoice]);
 
   // A control's credit is fixed when it is made: a new credit makes a new control.
   useEffect(() => {
@@ -1256,6 +1407,13 @@ export default function MapView(p: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.choropleth]);
+
+  // Outlines on or off (software WebGL, or hexagons turned on in Settings): the plain fills again.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map) syncChoropleth(map);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.outlines]);
 
   // The selected unit's outline, and the ring when it is small.
   useEffect(() => {
@@ -1302,11 +1460,7 @@ export default function MapView(p: Props) {
       }
       return;
     }
-    // The cells' tint: a little stronger than a unit's fill, since there are no outlines to carry
-    // the area at country zoom (light 0.12, dark 0.24).
-    const op = cssNum("--map-fill-opacity", 0.07);
-    const fill = rgb("--map-fill", Math.round(255 * Math.min(0.24, Math.max(op * 1.5, 0.12))));
-    const line = rgb("--map-line", lineAlpha);
+    const colour = cellColours(lineAlpha);
     const selected = isHex && cellSelected ? [cellSelected] : [];
     const layers = [
       new H3HexagonLayer<number, { beforeId?: string }>({
@@ -1321,17 +1475,18 @@ export default function MapView(p: Props) {
         highPrecision: true,
         filled: true,
         stroked: lineAlpha > 0,
-        getFillColor: fill,
-        getLineColor: line,
+        getFillColor: colour.cells.getFillColor,
+        getLineColor: colour.cells.getLineColor,
         lineWidthUnits: "pixels",
         getLineWidth: 1,
         pickable: true,
         autoHighlight: true,
-        highlightColor: rgb("--map-fill", 150),
+        highlightColor: colour.cells.highlightColor,
         updateTriggers: { getFillColor: [styleVersion], getLineColor: [styleVersion, lineAlpha] },
         onHover: (info: PickingInfo<number>) => {
           const cur = latest.current;
           if (cur.level !== "hexagons") return;
+          hexHovers.current = { count: hexHovers.current.count + 1, x: info.x, y: info.y, title: info.index >= 0 ? grid.cells[info.index] ?? null : null };
           if (info.index >= 0) {
             cur.onHover({ x: info.x, y: info.y, title: grid.cells[info.index] ?? "", subtitle: cur.cellLabel(info.index) });
           } else {
@@ -1345,7 +1500,7 @@ export default function MapView(p: Props) {
         data: selected,
         getHexagon: (d) => d,
         extruded: false, filled: false, stroked: true,
-        getLineColor: rgb("--map-select-casing", 255),
+        getLineColor: colour["cell-selected-casing"].getLineColor,
         lineWidthUnits: "pixels", getLineWidth: selCasingW,
         updateTriggers: { getLineColor: [styleVersion], getLineWidth: selCasingW },
       }),
@@ -1355,7 +1510,7 @@ export default function MapView(p: Props) {
         data: selected,
         getHexagon: (d) => d,
         extruded: false, filled: false, stroked: true,
-        getLineColor: rgb("--map-select", 255),
+        getLineColor: colour["cell-selected"].getLineColor,
         lineWidthUnits: "pixels", getLineWidth: selLineW,
         updateTriggers: { getLineColor: [styleVersion], getLineWidth: selLineW },
       }),

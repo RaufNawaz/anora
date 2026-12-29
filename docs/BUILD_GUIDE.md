@@ -118,8 +118,9 @@ rules below are that machine's lessons from `GIS_FOUNDATION.md`, turned into req
   keeps the repository at LF and leaves the fixtures untouched byte for byte.
 - **External programs are found, not assumed.** Stata, Rscript and Node are located by an
   environment variable first (`ANORA_STATA`, `ANORA_RSCRIPT`), then the known install places on
-  each system (macOS: `/Applications/StataNow/StataMP.app/Contents/MacOS/stata-mp`; Windows:
-  `C:\Program Files\StataNow19\StataMP-64.exe`), then `PATH`. A test that cannot find one
+  each system (Stata 16 to 19, MP then SE, BE, IC: macOS `/Applications/StataNow/` and `/Applications/Stata/`;
+  Windows `C:\Program Files\StataNow19` ... `Stata16`, the newest first; R's folders by version; `anora.external`),
+  then `PATH`. A test that cannot find one
   skips and says which program it looked for.
 - **Stata in batch mode differs by system**: `stata-mp -b do file.do` on macOS,
   `StataMP-64.exe /e do file.do` on Windows; both write `file.log` beside the working

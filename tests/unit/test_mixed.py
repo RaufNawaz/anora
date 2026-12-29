@@ -265,3 +265,22 @@ def test_melogit_without_a_proper_maximum_or_quadrature():
         fit_melogit((x > 0).astype(float), X, g)
     for c in LOGIT:
         assert fit_melogit(c["y"], c["X"], c["g"])["quad_gap"] < 1e-7
+
+
+@pytest.mark.parametrize("core", ["Haswell", "SandyBridge", "Prescott"])
+def test_mepoisson_standard_errors_do_not_follow_the_blas_kernel(core):
+    """OpenBLAS picks its kernels by CPU, so CI's runners round differently from one run to the next. The bigsd
+    case's standard error of the constant, from second differences of step 1e-4, moved by 1.4e-4 (its tolerance 1e-4)
+    under these three; it is now taken at 1e-3. A fresh process, since the kernel is chosen when numpy loads."""
+    import os
+    import subprocess
+    import sys
+    code = ("import json, sys; from pathlib import Path; from anora.stats.mixed import fit_mepoisson; "
+            "c = [c for c in json.loads(Path(sys.argv[1]).read_text())['poisson'] if c['name'] == 'bigsd'][0]; "
+            "print(json.dumps(fit_mepoisson(c['y'], c['X'], c['g'], None, 1)['se']))")
+    out = subprocess.run([sys.executable, "-c", code, str(Path(__file__).parent / "stata_mixed.json")],
+                         env={**os.environ, "OPENBLAS_CORETYPE": core}, capture_output=True, text=True, check=True)
+    se = json.loads(out.stdout)
+    c = next(c for c in json.loads((Path(__file__).parent / "stata_mixed.json").read_text())["poisson"]
+             if c["name"] == "bigsd")
+    assert [*se[1:], se[0]] == pytest.approx(c["laplace"]["se"][:3], rel=c["tol"])

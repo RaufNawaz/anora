@@ -18,6 +18,9 @@ interface TestHooks {
     unitAt(point: [number, number]): string | null;
     /** MapLibre frames rendered since the map was made. */
     renderCount(): number;
+    /** The hexagons layer's hover events since the map was made; the last one's point (CSS pixels in the map's canvas)
+     * and the hexagon it named (null: none). */
+    hexHovers(): { count: number; x: number; y: number; title: string | null };
     /** Which level's units are shown (fill layers visible) and whether the hexagons are. */
     visibleLevel(): { units: number[]; cells: boolean };
     inside(points: [number, number][]): boolean[];
@@ -33,6 +36,9 @@ interface TestHooks {
     /** The class (0 = lowest) a unit is drawn in, "none" for a hatched unit, null when no
      * dataset is drawn or the unit is not in it. */
     choroplethClassOf(id: string): number | "none" | null;
+    /** The shown level's units' boxes on screen ([left, top, right, bottom], CSS pixels in the map), with the map's
+     * size: a refit leaves every one inside the map (verify_follow.cjs). */
+    unitBoxes(): { width: number; height: number; level: number | null; boxes: { id: string; box: [number, number, number, number] }[] };
   };
 }
 
@@ -41,12 +47,13 @@ export interface DebugSource {
   map: MlMap;
   overlay(): MapboxOverlay | null;
   current(): { level: LevelKey; context: ContextLevel[]; geometry: UnitFeatureCollection | null; grid: Grid | null; project: Project };
-  levels(): Map<number, { span: number }>;
+  levels(): Map<number, { span: number; boxes: Map<string, [number, number, number, number]> }>;
   shownLevel(): number | null;
   cellsShown(): boolean;
   ringShown(): boolean;
   basemap(): BasemapParts | null;
   renders(): number;
+  hexHovers(): { count: number; x: number; y: number; title: string | null };
   fillOf(n: number): string;
   lineOf(n: number): string;
   cellWidthPx(res: number, zoom: number, lat: number): number;
@@ -174,12 +181,28 @@ export function installMapDebug(src: DebugSource): () => void {
         hiddenBasemapLayers: basemap?.hidden ?? [],
         basemap: basemap ? { theme: basemap.theme, kind: basemap.kind } : null,
         basemapPaint,
+        // The bundled basemap's colours, as the map now has them (layer id to colour).
+        bundledPaint: basemap?.kind === "bundled"
+          ? Object.fromEntries(basemap.below.map((l) => [l.id, m.getPaintProperty(l.id, (l.type === "background" ? "background-color" : "fill-color") as never) ?? null]))
+          : null,
+        // The plain map's lines, as the map now has them (layer id to colour, width and opacity).
+        plainPaint: basemap?.kind === "plain"
+          ? Object.fromEntries(basemap.below.filter((l) => l.type === "line").map((l) => [l.id, {
+            color: m.getPaintProperty(l.id, "line-color") ?? null, width: m.getPaintProperty(l.id, "line-width") ?? null,
+            opacity: m.getPaintProperty(l.id, "line-opacity") ?? null,
+          }]))
+          : null,
         lineOpacity: lineOpacityNow,
         medianUnitPx: unitPx,
         cells: { mounted: !!cellsLayer, visible: !!cellsLayer?.props.visible, token: tokenOf(cellsLayer?.internalState) },
         cellWidthPx: src.cellWidthPx(cur.project.grid.h3_res, z, c.lat),
         ring: src.ringShown(),
         choropleth: choroplethState(),
+        // Each level's plain fill opacity when not hovered, as the map has it: 0 when the units are drawn as outlines.
+        plainFill: Object.fromEntries([...src.levels().keys()].filter((n) => m.getLayer(src.fillOf(n))).map((n) => {
+          const o = m.getPaintProperty(src.fillOf(n), "fill-opacity");
+          return [n, Array.isArray(o) && o[0] === "case" ? o[o.length - 1] : o ?? null];
+        })),
       };
     },
     cellAt([x, y]) {
@@ -195,6 +218,9 @@ export function installMapDebug(src: DebugSource): () => void {
     },
     renderCount() {
       return src.renders();
+    },
+    hexHovers() {
+      return { ...src.hexHovers() };
     },
     visibleLevel() {
       return { units: shownUnits(), cells: src.cellsShown() };
@@ -242,6 +268,16 @@ export function installMapDebug(src: DebugSource): () => void {
       if (!ch) return null;
       const k = ch.units.findIndex((u) => u.includes(id));
       return k >= 0 ? k : ch.noData.includes(id) ? "none" : null;
+    },
+    unitBoxes() {
+      const n = src.shownLevel();
+      const c = m.getCanvas();
+      const boxes = n === null ? [] : [...(src.levels().get(n)?.boxes ?? new Map())].map(([id, [w, s, e, nn]]) => {
+        const a = m.project([w, nn]);
+        const b = m.project([e, s]);
+        return { id, box: [a.x, a.y, b.x, b.y] as [number, number, number, number] };
+      });
+      return { width: c.clientWidth, height: c.clientHeight, level: n, boxes };
     },
     probeStop() {
       if (!probe) return [];

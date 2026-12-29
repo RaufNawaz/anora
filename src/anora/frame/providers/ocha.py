@@ -31,7 +31,7 @@ from pathlib import Path, PurePosixPath
 import geopandas as gpd
 import pyogrio
 
-from anora import fetch
+from anora import fetch, ledger
 from anora.frame.model import BoundaryLevel, BoundarySet, ProviderUnavailable
 from anora.frame.providers import (
     BoundaryValidationError,
@@ -129,7 +129,8 @@ class OchaProvider:
         iso3 = country.strip().upper()
         if iso3 not in self._records:
             did = dataset_id(iso3)
-            answer = fetch.get_json(API, params={"id": did})
+            with ledger.because("boundaries from OCHA: the dataset's record on HDX"):
+                answer = fetch.get_json(API, params={"id": did})
             if answer.get("success") and answer.get("result"):
                 self._records[iso3] = (answer["result"], "")
             else:
@@ -185,7 +186,8 @@ class OchaProvider:
             json.dump(rec, f, ensure_ascii=False, indent=1, sort_keys=True)
             f.write("\n")
         fname = Path(str(res.get("name") or PurePosixPath(res["url"]).name)).name
-        dl = fetch.download(res["url"], folder / fname)
+        with ledger.because("boundaries from OCHA: the country's file"):
+            dl = fetch.download(res["url"], folder / fname)
         if zipfile.is_zipfile(dl.path):
             stem = dl.path.name[:-4] if dl.path.name.lower().endswith(".zip") else dl.path.name
             # The folder name carries the zip's hash, so a new release never reuses an old extraction.

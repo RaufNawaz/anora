@@ -1,0 +1,107 @@
+# The release (docs/PLAN_1_0.md A3; docs/INSTALL.md is what a person does with its files), on pushing a v* tag or by
+# hand: build the map, the wheel with the map inside, the constraints file from uv.lock and SHA256SUMS; check that the
+# wheel installs and serves the sample (tools/check_wheel.sh); keep the three files as the run's artifact, and on a v*
+# tag (pushed, or Run workflow from the tag) attach them to a DRAFT release in this repository, never a published one
+# (Rauf's ruling of 26 December 2026; it is published by hand). A tag other than "v" + __version__ fails at once.
+# check_wheel.sh also reruns the sample's first test and verifies its exported package (A3; a changed copy must fail).
+# tools/release/rebuild_check.py builds the wheel twice more from the same commit and fails unless all three are the
+# same bytes (P6, the 1.0 gate's "rebuilt from its tag"); SOURCE_DATE_EPOCH is the commit's time for the whole job.
+# On a v* tag the parity-receipt job runs tools/release/parity_receipt.py (P6: each parity file's largest difference,
+# tools/release/largest_diff.py) and attaches the receipt, its JSON and the record to the draft release.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every date the build writes is the commit's (SOURCE_DATE_EPOCH, as tools/release/rebuild_check.py sets it)
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - uses: astral-sh/setup-uv@v6
+      - name: The manual, which the wheel carries (hatch_build.py)
+        run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
+      - name: Version, and the tag agrees with it
+        run: |
+          v=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/anora/__init__.py)   # pyproject's version is dynamic (A2)
+          if [ -z "$v" ] || { [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; }; then
+            echo "the tag is $GITHUB_REF_NAME but src/anora/__init__.py says version '$v'" >&2; exit 1
+          fi
+          [ -f uv.lock ] || { echo "the release's constraints come from uv.lock, which is missing (PLAN_1_0 F1)" >&2; exit 1; }
+      - name: On a tag, this version's format fixtures are committed (PLAN_1_0 P5; a run by hand needs none)
+        if: github.ref_type == 'tag'
+        run: uv run --locked --extra geo --extra server python tools/release/save_format_fixture.py "$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/anora/__init__.py)" --check
+      - name: Every earlier 1.x project opens (PLAN_1_0 P5)
+        run: uv run --locked --extra geo --extra server --extra dev pytest -q tests/unit/test_formats.py
+      - name: Which commit and uv.lock the wheel is built from (src/anora/_build.py, A2)
+        run: python3 tools/release/write_build.py
+      - name: Third-party notices and SBOM, which the wheel carries (hatch_build.py; decision 9)
+        run: uv run --locked --extra geo --extra server python tools/release/licences.py notices wheel
+      - name: Wheel, constraints, SHA256SUMS
+        run: |
+          mkdir -p release
+          uv build --wheel -o release
+          VERSION=$(cd release && ls anora-*-py3-none-any.whl | sed 's/^anora-\(.*\)-py3-none-any\.whl$/\1/')
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"   # the wheel's PEP 440 form: 0.1.0-dev is built as 0.1.0.dev0
+          uv export --locked --format requirements-txt --no-hashes --extra geo --extra server --no-emit-project \
+            -o "release/anora-$VERSION-constraints.txt"
+          cd release && sha256sum "anora-$VERSION-py3-none-any.whl" "anora-$VERSION-constraints.txt" > SHA256SUMS
+          cat SHA256SUMS
+          echo "wheel: $(wc -c < "anora-$VERSION-py3-none-any.whl") bytes"
+      - name: The same wheel, rebuilt twice from this commit in fresh worktrees (PLAN_1_0 P6, the 1.0 gate)
+        run: python3 tools/release/rebuild_check.py "$GITHUB_SHA" --against "release/anora-$VERSION-py3-none-any.whl"
+      - name: The wheel installs and serves the sample
+        run: |
+          ANORA_WHEEL="$PWD/release/anora-$VERSION-py3-none-any.whl" ANORA_CONSTRAINTS="$PWD/release/anora-$VERSION-constraints.txt" \
+            tools/check_wheel.sh "$RUNNER_TEMP/check"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anora-${{ env.VERSION }}
+          path: release/
+      - name: Draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Anora $VERSION" \
+            --notes "Install with docs/INSTALL.md. Built from $GITHUB_SHA." \
+            release/anora-$VERSION-py3-none-any.whl release/anora-$VERSION-constraints.txt release/SHA256SUMS
+  parity-receipt:
+    needs: release
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install from the lock
+        run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
+      - name: The manual, with --strict (tests/unit/test_manual.py reads the built site)
+        run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
+      - name: TeX Live, so the composed table is compiled (tests/unit/test_paper_composer.py)
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends texlive-latex-base texlive-latex-recommended
+      - name: The parity receipt, slow tests included, network tests left out; Stata and R absent here, as it records
+        run: |
+          uv run --locked python tools/release/parity_receipt.py --tag "$GITHUB_REF_NAME" \
+            --out "release/parity_receipt_$GITHUB_REF_NAME.md" -- -m "not network"
+      - name: The receipt, its JSON and the record of differences, beside SHA256SUMS on the draft release
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --clobber "release/parity_receipt_$GITHUB_REF_NAME.md" \
+            "release/parity_receipt_$GITHUB_REF_NAME.json" "release/parity_receipt_$GITHUB_REF_NAME.diffs.json"

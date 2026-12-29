@@ -4,7 +4,7 @@
 // makes. Exploratory: the server fits it (src/anora/analysis/more.py) and logs nothing.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Download } from "lucide-react";
-import { api, pollJob, type Curve, type CurveChoices, type CurveItem, type Entry, type Job, type TestId, type Variables } from "./api";
+import { apiUrl, api, pollJob, type Curve, type CurveChoices, type CurveItem, type Entry, type Job, type TestId, type Variables } from "./api";
 import { capitalise, count } from "./format";
 import { Failure } from "./Panels";
 import { fn, fp, num, termName } from "./ResultCard";
@@ -93,7 +93,7 @@ export function CurveView(props: { entry: Entry; vars: Variables; announce: (t: 
         <div className="cj-actions">
           <button type="submit" className="btn btn-primary sc-run" disabled={busy}>{busy ? "Fitting…" : "Draw the curve"}</button>
           {curve && !busy && (
-            <a className="btn btn-small sc-csv" href={`/api/analyses/${e.id}/curve.csv`} download>
+            <a className="btn btn-small sc-csv" href={apiUrl(`/api/analyses/${e.id}/curve.csv`)} download>
               <Download size={14} aria-hidden="true" /> Download CSV</a>
           )}
         </div>
@@ -120,6 +120,8 @@ function indicatorRows(c: Curve, e: Entry, label: (k: string) => string, unitNam
   const unitOf = (x: CurveItem) => x.spec.unit;
   const tfOf = (x: CurveItem) => x.spec.y?.tf ?? "none";
   const feOf = (x: CurveItem) => x.spec.fe ?? "";
+  const xOf = (x: CurveItem) => x.spec.x[0]?.key ?? "";       // varies only in a class's curve (Course.tsx's debrief)
+  if (distinct(xOf).length > 1) add("Explanatory", distinct(xOf), label, xOf);
   if (c.dims.u || distinct(unitOf).length > 1) add("Unit", distinct(unitOf), (u) => capitalise(unitName(u)), unitOf);
   if (c.dims.tf || distinct(tfOf).length > 1) add("Outcome", distinct(tfOf), (t) => TF_SHORT[t] ?? t, tfOf);
   if (c.dims.fe || distinct(feOf).length > 1) add("Fixed effects", distinct(feOf), (f) => (f ? `${unitName(f)}` : "none"), feOf);
@@ -127,7 +129,8 @@ function indicatorRows(c: Curve, e: Entry, label: (k: string) => string, unitNam
   return rows;
 }
 
-function CurveResult(props: { c: Curve; e: Entry; vars: Variables }) {
+/** The curve drawn: also the class's curve in the forking-paths lab's debrief (Course.tsx). */
+export function CurveResult(props: { c: Curve; e: Entry; vars: Variables }) {
   const { c, e, vars } = props;
   const box = useRef<HTMLDivElement>(null);
   const W = useWidth(box);

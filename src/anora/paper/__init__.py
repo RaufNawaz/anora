@@ -11,6 +11,7 @@ result is worded causally.
     appendix   "what was tried": every test, the disclosure sentence, the specification curves
     methods    a methods paragraph from recorded choices, each sentence traced to its file
     numbers    numbers.tex (one macro per reported number, keyed to log ids) and numbers.csv
+    labels     paper/labels.toml: the regression table's row labels, term order and rows left out (the composer)
 
     pp = load(project_dir)          # the project, its log and BH family, read once
     tables.render(pp, ["rauf-1", "rauf-2"], "tex")
@@ -25,6 +26,7 @@ from anora.paper import (
     appendix,
     checks,
     coefplot,
+    labels,
     methods,
     numbers,
     prereg_report,
@@ -43,6 +45,7 @@ __all__ = [
     "appendix",
     "checks",
     "coefplot",
+    "labels",
     "load",
     "methods",
     "numbers",
@@ -78,6 +81,4 @@ def write_all(pp: Paper, folder) -> list:
         texts |= {"plan_report.md": prereg_report.render(pp.root, "md"),
                   "plan_report.tex": prereg_report.render(pp.root, "tex")}
     paths = [proj.write_text(out / k, v) for k, v in texts.items()]
-    d = out / "appendix.docx"
-    d.write_bytes(appendix.render(pp, "docx"))
-    return [*paths, d]
+    return [*paths, proj.write_bytes(out / "appendix.docx", appendix.render(pp, "docx"))]

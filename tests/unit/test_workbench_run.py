@@ -64,7 +64,7 @@ def _fits(root, lang: str, parse, extra: str = "") -> None:
     assert text.splitlines()[0].endswith(f"anora: table {FINE}") and "D00" not in text      # no data inline
     if extra:
         rel = code(root, f"code/check{rel[-3:] if lang != 'r' else '.R'}", FINE, "")
-        files.write(root, rel, text + "\n" + extra)
+        files.write(root, rel, text + "\n" + extra, files.read(root, rel)["sha256"])
     run = run_file(root, rel)
     assert run["state"] == "done" and run["ok"], run["error"]
     n, got = parse(run["output"])
@@ -180,12 +180,14 @@ def test_what_is_refused_and_a_table_that_comes_back_wrong(root):
     run = run_file(root, rel)
     assert run["refused"] == [{"name": "welfare", "why": "an imported variable has this name"}]
     assert [x["name"] for x in run["new"]] == ["lights2"] and run["units"] == 3
-    files.write(root, rel, files.read(root, rel)["text"] + "d = pd.concat([d, d.head(1)])\n")
+    f = files.read(root, rel)
+    files.write(root, rel, f["text"] + "d = pd.concat([d, d.head(1)])\n", f["sha256"])
     run = run_file(root, rel)
     assert run["ok"] and run["new"] == [] and "1 unit(s) twice (P0)" in run["error"]
     with pytest.raises(WorkbenchError):
         wv.keep(root, run, [{"name": "lights2", "label": "x"}])
-    files.write(root, rel, files.read(root, rel)["text"] + "raise SystemExit('stopped here')\n")
+    f = files.read(root, rel)
+    files.write(root, rel, f["text"] + "raise SystemExit('stopped here')\n", f["sha256"])
     run = run_file(root, rel)
     assert run["state"] == "failed" and run["ok"] is False and "exit code 1" in run["error"]
     assert "stopped here" in run["output"]
@@ -204,13 +206,15 @@ def test_a_code_variable_is_blinded_by_its_files_text_and_rebuild_reruns_it(root
         graph.note_built(pg, n)
 
     # Rebuild: the edited file runs again, its variable refreshed without asking, the one built on it after it.
-    files.write(root, gap, files.read(root, gap)["text"].replace("- d[\"lights\"]", "- 2 * d[\"lights\"]"))
+    f = files.read(root, gap)
+    files.write(root, gap, f["text"].replace("- d[\"lights\"]", "- 2 * d[\"lights\"]"), f["sha256"])
     assert cli.main(["rebuild", "--project", str(root)]) == cli.EXIT_OK
     w = p.layer("welfare", "welfare", 2) - 2 * p.layer("welfare", "lights", 2)
     assert p.layer("code-gap", "gap", 2).equals(w.rename("gap"))
     assert p.layer("code-gap3", "gap3", 2).equals((w + 1).rename("gap3"))
     assert [e["via"] for e in events(root, "code-run")][-2:] == ["rebuild", "rebuild"]
-    files.write(root, gap, files.read(root, gap)["text"] + "raise SystemExit(3)\n")
+    f = files.read(root, gap)
+    files.write(root, gap, f["text"] + "raise SystemExit(3)\n", f["sha256"])
     assert cli.main(["rebuild", "--project", str(root)]) == cli.EXIT_FAIL
     assert p.layer("code-gap", "gap", 2).equals(w.rename("gap"))                      # left as it was: stale
     assert [r["stale"] for r in graph.plan(pg) if r["name"] == "dataset:code-gap"] == [True]
@@ -234,7 +238,7 @@ def test_runs_go_one_at_a_time_whoever_asks(root, monkeypatch):
     from anora.workbench import run as wr
     set_language(root, "python")
     for rel in ("code/a.py", "code/b.py"):
-        files.write(root, rel, "x = 1\n")
+        files.write(root, rel, "x = 1\n", None)
     now, most = [0], [0]
 
     def slow(*a):

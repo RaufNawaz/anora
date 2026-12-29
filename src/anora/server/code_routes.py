@@ -5,19 +5,22 @@ docs/PLAN_WORKBENCH_CONTRACT.md):
     PUT    /language    {language}  set [code] language in anora.toml; the state
     GET    /tree                    {entries}: as files.tree
     GET    /file?path=              as files.read
-    PUT    /file        {path, text, base_sha256}               {path, sha256}; 409 when the file changed on disk
+    PUT    /file        {path, text, base_sha256}               {path, sha256}; 409 when the file is not base_sha256's
+                                                                 version now (null: no file was read); 422 without it
     POST   /file        {path, unit}                            201, as files.read (unit null: a note)
     POST   /rename      {from, to}                              {path}
     DELETE /file?path=                                          204
     POST   /run         {path}                                  202 {id}; the run queued (one at a time)
     GET    /runs/{id}                                           a Run result, state "running" until it ends
     POST   /keep        {run: id, picks: [{name, label, replace}]}            {kept}
-    POST   /add-to-main {path, write, base_sha256}              {main, before, after, sha256}
+    POST   /add-to-main {path, write, base_sha256}              {main, before, after, sha256}; base_sha256 as in PUT
+                                                                 when write is true (the sha256 shown)
     POST   /run-all                                             202 {ids}: each main file in turn
 
 Errors are {"detail"}: 400 a bad request (a path outside code/ or the project included), 404 no such file or run,
-409 a conflict, 403 a run result while the plan blinds a variable its file names. The write guard (X-Anora: 1 and
-the page's own Origin) covers every route that is not GET, as it does the whole server.
+409 a conflict, 422 a write without base_sha256, 403 a run result while the plan blinds a variable its file names. The write guard (the launch's
+token in X-Anora, anora.server.token, and the page's own Origin) covers every route that is not GET, as it does the
+whole server.
 """
 from __future__ import annotations
 
@@ -66,6 +69,15 @@ def add_code_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
         if not isinstance(body, dict) or any(k not in body for k in keys):
             raise HTTPException(400, detail=f"the body must be a JSON object with {', '.join(keys)}")
         return [body[k] for k in keys]
+
+    def base(body) -> str | None:
+        """The body's base_sha256, 422 without one: no client writes a file without saying which version it read."""
+        if not isinstance(body, dict) or "base_sha256" not in body:
+            raise HTTPException(422, detail="send base_sha256, the file's sha256 as it was read (null: there was no "
+                                            "file)")
+        if body["base_sha256"] is not None and not isinstance(body["base_sha256"], str):
+            raise HTTPException(422, detail="base_sha256 is the file's sha256 as text, or null")
+        return body["base_sha256"]
 
     def queued(rel: str) -> str:
         """Queue a run of rel (checked first, so a bad path answers now) and return its id."""
@@ -117,7 +129,7 @@ def add_code_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
     def put_file(body: Annotated[Any, Body()]):
         """Save a file under code/, refused when it changed on disk since base_sha256."""
         path, text = need(body, "path", "text")
-        return call(files.write, path, text, body.get("base_sha256"))
+        return call(files.write, path, text, base(body))
 
     @app.post("/api/code/file", status_code=201)
     def new_file(body: Annotated[Any, Body()]):
@@ -167,7 +179,8 @@ def add_code_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
     def add_to_main(body: Annotated[Any, Body()]):
         """The level's main file with the file's body appended: shown, or written when write is true."""
         [path] = need(body, "path")
-        return call(conjecture.add_to_main, path, bool(body.get("write")), body.get("base_sha256"))
+        write = bool(body.get("write"))
+        return call(conjecture.add_to_main, path, write, base(body) if write else None)
 
     @app.post("/api/code/run-all", status_code=202)
     def run_all():

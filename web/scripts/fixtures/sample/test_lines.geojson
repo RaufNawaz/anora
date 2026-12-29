@@ -1,0 +1,10 @@
+{
+  "type": "FeatureCollection",
+  "name": "test_lines",
+  "crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+  "features": [
+    {"type": "Feature", "properties": {"name": "Made-up road A", "highway": "primary"}, "geometry": {"type": "LineString", "coordinates": [[-119.9336, -34.4954], [-119.1674, -34.1907], [-118.2189, -33.5813]]}},
+    {"type": "Feature", "properties": {"name": "Made-up road B", "highway": "secondary"}, "geometry": {"type": "LineString", "coordinates": [[-117.8541, -33.4391], [-116.942, -33.2562], [-116.0299, -32.9515]]}},
+    {"type": "Feature", "properties": {"name": "Made-up road C", "highway": "primary"}, "geometry": {"type": "LineString", "coordinates": [[-119.6052, -32.4436], [-118.6202, -32.9109], [-117.7081, -32.5858]]}}
+  ]
+}

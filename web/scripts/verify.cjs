@@ -6,8 +6,11 @@
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify.cjs http://127.0.0.1:8750/ /tmp/shots [label] [offline]
 // Start the server first (it serves web/dist, so run `npm run build` in web/ before):
 //   .venv/bin/anora open --project projects/<name> --port 8750 --no-browser
+// and give the check the one-time link it printed, within two minutes (web/scripts/token.cjs opens it once for the
+// cookie a change needs): VERIFY_LINK='http://127.0.0.1:8750/?once=...' node web/scripts/verify.cjs ...
 // The browser uses the real GPU (tools/perf/gpu_args.cjs); VERIFY_SOFTWARE_GL=1 runs it on
-// SwiftShader instead. The renderer is printed first.
+// SwiftShader instead. VERIFY_ENGINE=webkit runs WebKit (web/scripts/launch.cjs; default chromium).
+// The engine and the renderer are printed first.
 // Each screen size and theme must finish within VERIFY_CONTEXT_LIMIT_MS (default 6 minutes) and
 // each wait for the map to go idle within 60 s; either limit fails the run, naming the step.
 //
@@ -16,8 +19,10 @@
 // card, closes it with Esc (focus must return to the map), clicks a hexagon and reads its card,
 // opens the checks panel and reads every row, reloads from the address hash, and checks that
 // there is no horizontal scroll, that controls are at least 44 px tall on the narrow screen,
-// and that no console error occurred. Failed requests to the basemap's host are ignored (the
-// map must work without it) but whether the basemap loaded is reported. Exits 1 on any failure.
+// and that no console error occurred. With the default settings the page asks no host but
+// 127.0.0.1 (decision 11: the basemap is Natural Earth, bundled with Anora, drawn in the --map-*
+// tokens, credited "Natural Earth" once); failed requests to OpenFreeMap's host, an opt-in, are
+// ignored but whether the basemap loaded is reported. Exits 1 on any failure.
 //
 // Council 1 (docs/COUNCIL_2026-11-29.md), app shell: the header and level-0 tab show the
 // project's own study-area label, else the country name (and how many parts, in words), never
@@ -34,7 +39,8 @@
 //
 // Map checks (through the test hooks MapView puts on window: __anoraMapIdle, __anoraMapDebug):
 // every screenshot waits until the level's geometry is drawn and the map is idle; the attribution
-// control exists exactly once (also after a theme switch); at the finest level, levels 0 and 1 are
+// control exists exactly once (also after a theme switch), and neither it nor the header's facts has a stray space
+// (a boundary version left empty, as local files leave it); at the finest level, levels 0 and 1 are
 // drawn as context layers above the fine outlines; over the hexagons the parents sit above the
 // cells and the cells under the basemap's first place label; a hexagon selected at country zoom
 // gets the ring; and the hexagons at country zoom are not a mesh: see hexagonTone().
@@ -67,7 +73,17 @@
 // 12345 and the server's own separators), "IDs and geometry", the checks announcement worded
 // with one sentence break; and a network failure reads "the Anora server did not answer" with no
 // request path.
-const { chromium } = require("playwright");
+//
+// Decision 12 (Rauf, 26 December 2026), layout: on the desktop the header is one 44 px line (the
+// rail's head with the mark over the rail, the levels, find, the data, the chip, copy link, figure
+// and the palette; no theme button: the theme is switched from the palette, and About this frame
+// heads the checks panel at every size); Data snaps to 420 or 720 px by its edge (pressed, an
+// arrow key, a drag) and Code opens at 60% of the window with no edge; on the phone the bar is
+// the reader's (result, log, map, Review, Settings), a link to Data, Explore, Plan or Code says
+// it opens on a larger screen with Copy link and keeps its address, and Review opens the log's
+// review sheet.
+const launch = require("./launch.cjs");
+const token = require("./token.cjs");
 // From web/node_modules (this script sits in web/scripts): the hexagon under a tapped point.
 const h3 = require("h3-js");
 const fs = require("fs");
@@ -86,8 +102,27 @@ async function closeOpenedSection(p, loading) {
   if (opened) await p.locator('#section-panel .section-host:not([hidden]) .sheet-head button[aria-label^="Close"]').click();
 }
 
+/** Switch the theme as a reader does now the header has no button for it (decision 12): the palette's command. */
+async function flipTheme(p) {
+  const other = (await p.evaluate(() => document.documentElement.dataset.theme)) === "dark" ? "light" : "dark";
+  await p.keyboard.press("Control+k");
+  await p.locator(".palette-search input").fill(`Use the ${other} theme`);
+  await p.locator(".palette-item", { hasText: `Use the ${other} theme` }).first().waitFor({ timeout: 5000 });
+  await p.keyboard.press("Enter");
+}
+
+/** Put settings back for the next run: the settings file keeps them for every page (SPEC_SETTINGS Call 6), and this
+ * browser's copy is cleared. */
+async function resetSettings(p, patch) {
+  await p.evaluate(async (body) => {
+    await fetch("api/settings", { method: "PUT", headers: { "X-Anora": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    try { localStorage.clear(); } catch { /* */ }
+  }, patch);
+}
+
 const [url, outDir, label = "run", mode = ""] = process.argv.slice(2);
-// "offline": every request to the basemap's host is refused, as on a machine with no network.
+// "offline": every request to OpenFreeMap's host is refused, as on a machine with no network (the
+// bundled basemap must still load).
 const OFFLINE = mode === "offline";
 if (!url || !outDir) {
   console.error("usage: node verify.cjs <server url> <screenshot folder> [label]");
@@ -270,7 +305,7 @@ async function scan(page, want, limit = 40, settleMs = 0) {
           t = again;
         }
       }
-      if (t && want(t[0], t[1]) && !seen.has(t[0])) {
+      if (t && !seen.has(t[0]) && await want(t[0], t[1])) {
         seen.add(t[0]);
         hits.push({ x, y, title: t[0], sub: t[1] });
         if (hits.length >= limit) return hits;
@@ -357,6 +392,18 @@ async function noBasemapBorders(page, ctx, when) {
   else ok(`${when}: none of the basemap's ${all.length} border layers is visible`);
 }
 
+/** Decision 11: the bundled basemap's water, land, ice and lakes take the theme's --map-* tokens. */
+async function bundledTokens(page, ctx, when) {
+  const r = await page.evaluate(() => {
+    const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const want = { "anora-ne-water": css("--map-water"), "anora-ne-land": css("--map-plain"), "anora-ne-ice": css("--map-ice"), "anora-ne-lakes": css("--map-water") };
+    const got = window.__anoraMapDebug.state().bundledPaint ?? {};
+    return { got, bad: Object.keys(want).filter((id) => got[id] !== want[id]) };
+  });
+  if (r.bad.length) fail(ctx, `${when}: the bundled basemap's colours are not the tokens: ${JSON.stringify(r.got)}`);
+  else ok(`${when}: the bundled basemap in the --map-* tokens (${Object.values(r.got).join(", ")})`);
+}
+
 async function darkBasemap(page, ctx, when) {
   const r = await page.evaluate(() => {
     const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -429,8 +476,18 @@ async function noCellWord(page, ctx, where) {
   else ok(`${where}: no "cell" in visible text`);
 }
 
-/** A touch drag (real touch events, through the DevTools protocol) from (x, y0) to (x, y1). */
+/** A touch drag (real touch events, through the DevTools protocol) from (x, y0) to (x, y1). The protocol is Chromium's
+ * and Playwright moves no finger elsewhere (its touchscreen only taps), so on WebKit the drag is the mouse's: the same
+ * pointer handlers (Panels.tsx's useSheetDrag), pointerType "mouse", not a finger. */
 async function touchDrag(page, x, y0, y1) {
+  if (launch.ENGINE !== "chromium") {
+    await page.mouse.move(x, y0);
+    await page.mouse.down();
+    for (let k = 1; k <= 10; k++) await page.mouse.move(x, y0 + ((y1 - y0) * k) / 10);
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+    return;
+  }
   const cdp = await page.context().newCDPSession(page);
   try {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
@@ -511,6 +568,14 @@ async function runOne(browser, size, theme) {
     ...(phone ? { hasTouch: true, isMobile: true } : {}),
   });
   if (OFFLINE) await context.route((u) => u.hostname === BASEMAP_HOST, (route) => route.abort("internetdisconnected"));
+  // The hexagons on, as Settings' "Hexagons: Always on" keeps them (PLAN_1_0 0.3): on software WebGL, as in CI, they
+  // start off; this check walks them. Merged into the stored settings before each page's scripts, so it outlives a clear.
+  await context.addInitScript(() => {
+    try {
+      const o = JSON.parse(localStorage.getItem("anora.settings") || "{}");
+      if (o.hexagons !== "on") localStorage.setItem("anora.settings", JSON.stringify({ v: 1, ...o, hexagons: "on" }));
+    } catch { /* storage refused: the hexagons stay as the renderer decides */ }
+  });
   // When the Loading pill appears, and when the stage first stops waiting (the first level drawn).
   await context.addInitScript(() => {
     window.__pillLog = [];
@@ -533,6 +598,12 @@ async function runOne(browser, size, theme) {
   page.on("requestfinished", (r) => { if (isData(r.url())) dataDone.add(new URL(r.url()).pathname); });
   const errors = [];
   const basemapFailures = [];
+  // Every request to a host but 127.0.0.1 (data: and blob: addresses are the page's own).
+  const elsewhere = [];
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (/^(https?|wss?):$/.test(u.protocol) && u.hostname !== "127.0.0.1") elsewhere.push(r.url());
+  });
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     const where = m.location()?.url ?? "";
@@ -552,16 +623,25 @@ async function runOne(browser, size, theme) {
   const act = (locator) => (phone ? locator.tap() : locator.click());
 
   const shots = [];
+  // Each pass opens on no column: the column drawn is the project's (build/view.json, SPEC_SETTINGS Call 7), and a pass
+  // before may have drawn one (a result draws its outcome).
+  await fetch(new URL("api/view", url), { method: "PUT", headers: { ...(await token(url)), "Content-Type": "application/json" }, body: JSON.stringify({ layer: null }) });
   await closeOpenedSection(page, page.goto(url, { waitUntil: "domcontentloaded" }));
   await page.waitForSelector(".level-btn", { timeout: 30000 });
   await page.waitForSelector(".maplibregl-canvas");
   await idle(page, ctx);
-  await page.waitForFunction(() => ["loaded", "unavailable"].includes(document.documentElement.dataset.basemap ?? ""),
+  await page.waitForFunction(() => ["loaded", "unavailable", "fallback"].includes(document.documentElement.dataset.basemap ?? ""),
     null, { timeout: 20000 }).catch(() => {});
   const basemap = await page.evaluate(() => document.documentElement.dataset.basemap);
   const attribution = await page.locator(".maplibregl-ctrl-attrib").textContent().catch(() => null);
   ok(`basemap: ${basemap}; attribution: ${attribution ? JSON.stringify(attribution.trim()) : "none"}`);
-  const REQUIRED = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap";
+  // A project with no boundary version (local files) leaves no stray space in the credit or the header's facts.
+  const facts = await page.evaluate(() => [...document.querySelectorAll(".rail-head .meta span")].map((s) => s.textContent));
+  const stray = [(attribution ?? "").trim(), ...facts].filter((t) => / ,| {2}| $/.test(t));
+  if (stray.length) fail(ctx, `a stray space in the credit or the facts: ${JSON.stringify(stray)}`);
+  const kind = await page.evaluate(() => window.__anoraMapDebug?.state().basemap?.kind ?? null);
+  if (kind !== "bundled") fail(ctx, `the default basemap is ${kind}, want the bundled one`);
+  const REQUIRED = kind === "style" ? "OpenFreeMap © OpenMapTiles Data from OpenStreetMap" : "Natural Earth";
   if (basemap === "loaded" && (attribution ?? "").split(REQUIRED).length - 1 !== 1) {
     fail(ctx, `the basemap attribution should read "${REQUIRED}" once; got ${JSON.stringify(attribution)}`);
   }
@@ -571,8 +651,9 @@ async function runOne(browser, size, theme) {
   const first = await mapState(page);
   if (!first) fail(ctx, "the map's test hook is missing");
   else if (first.hiddenBasemapLayers.length) ok(`basemap layers hidden: ${first.hiddenBasemapLayers.join(", ")}`);
-  if (theme === "dark" && basemap === "loaded") await darkBasemap(page, ctx, "on load");
-  if (basemap === "loaded") await noBasemapBorders(page, ctx, "on load");
+  if (theme === "dark" && basemap === "loaded" && kind === "style") await darkBasemap(page, ctx, "on load");
+  if (basemap === "loaded" && kind === "style") await noBasemapBorders(page, ctx, "on load");
+  if (basemap === "loaded" && kind === "bundled") await bundledTokens(page, ctx, "on load");
   if (basemap === "loaded") {
     // The credit must be readable: inside the window and not under the zoom buttons.
     const geo = await page.evaluate(() => {
@@ -584,9 +665,11 @@ async function runOne(browser, size, theme) {
     if (!geo || overlaps || geo.aRight > geo.w) fail(ctx, `attribution clipped or under the zoom buttons: ${JSON.stringify(geo)}`);
     else ok("attribution clear of the zoom buttons");
   }
-  if (basemap === "unavailable" && !(await page.locator(".pill", { hasText: "Basemap unavailable" }).count())) {
-    fail(ctx, "the basemap is unavailable but the page does not say so");
+  // No basemap pill (decision 11): the plain map says "Basemap: none" in the footer, the attribution strip.
+  if (basemap === "unavailable" && !(attribution ?? "").includes("Basemap: none")) {
+    fail(ctx, "the basemap is unavailable but the footer does not say \"Basemap: none\"");
   }
+  if (await page.locator(".pill", { hasText: /basemap|openfreemap/i }).count()) fail(ctx, "a basemap pill is shown");
   const effectiveDark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   ok(`body background ${effectiveDark}`);
 
@@ -609,6 +692,59 @@ async function runOne(browser, size, theme) {
   else if (/level-0/i.test(header) || /level-0/i.test(tab0)) fail(ctx, `"level-0" shown: ${header} / ${tab0}`);
   else if (phone ? codes > 1 : codes !== 1) fail(ctx, `country code ${project.country} shown ${codes} times in the header`);
   else ok(`header title and level-0 tab read "${title}" / "${tab0}"; country code ${codes} time(s)`);
+  // Decision 12: one 44 px line, every part inside it and the window, the mark over the rail, no theme button.
+  if (!phone) {
+    const line = await page.evaluate(() => {
+      const top = document.querySelector(".top").getBoundingClientRect();
+      const r = (s) => document.querySelector(s)?.getBoundingClientRect();
+      const out = [".rail-head", ".levels", ".find", ".data-pick", ".chip", ".map-tools", ".palette-open"]
+        .filter((s) => !r(s) || r(s).top < top.top - 0.5 || r(s).bottom > top.bottom + 0.5 || r(s).right > innerWidth + 0.5);
+      const mark = r(".rail-head-mark"), rail = r(".rail");
+      return { h: Math.round(top.height), out, mark: !!mark && Math.round(mark.width) === Math.round(rail.width), theme: !!document.querySelector(".top .icon-btn") };
+    });
+    if (line.h !== 44 || line.out.length || !line.mark || line.theme) fail(ctx, `the header is not one 44 px line with the mark over the rail and no theme button: ${JSON.stringify(line)}`);
+    else ok("the header is one 44 px line: the rail's head, levels, find, data, chip, copy link, figure, palette");
+    // The same line at 1024 and 760 px (SPEC_NAVIGATION section 8): still one 44 px line inside the window, and no word
+    // of a control cut: the find box's placeholder whole or (below 1280 px) the box its magnifier, the data picker's
+    // choice whole, the chip's verdict whole; the levels may scroll inside themselves.
+    for (const width of [1024, 760]) {
+      await page.setViewportSize({ width, height: size.height });
+      await page.waitForTimeout(300);
+      const fit = await page.evaluate(() => {
+        const top = document.querySelector(".top").getBoundingClientRect();
+        const r = (s) => document.querySelector(s)?.getBoundingClientRect();
+        const out = [".rail-head", ".levels", ".find", ".data-pick", ".chip", ".map-tools", ".palette-open"]
+          .filter((s) => !r(s) || r(s).top < top.top - 0.5 || r(s).bottom > top.bottom + 0.5 || r(s).right > innerWidth + 0.5);
+        const cut = [];
+        const input = document.querySelector(".find input");
+        const findW = Math.round(r(".find").width);
+        if (findW > 60 || getComputedStyle(input, "::placeholder").color !== "rgba(0, 0, 0, 0)") {
+          const v = input.value;
+          input.value = input.placeholder;
+          if (input.scrollWidth > input.clientWidth + 1) cut.push(`find "${input.placeholder}"`);
+          input.value = v;
+        }
+        const sel = document.querySelector(".data-pick select");
+        if (sel) {
+          const cs = getComputedStyle(sel);
+          const span = document.createElement("span");
+          span.style.cssText = `position:absolute;white-space:pre;font:${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+          span.textContent = sel.options[sel.selectedIndex]?.text ?? "";
+          document.body.append(span);
+          const need = span.getBoundingClientRect().width;
+          span.remove();
+          if (need > sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) + 1) cut.push(`data picker "${span.textContent}"`);
+        }
+        const words = document.querySelector(".chip .chip-verdict") ?? document.querySelector(".chip > span:last-child");
+        if (words && words.scrollWidth > words.clientWidth + 1) cut.push(`chip "${words.textContent}"`);
+        return { h: Math.round(top.height), page: document.scrollingElement.scrollWidth, out, cut, findW };
+      });
+      if (fit.h !== 44 || fit.page > width || fit.out.length || fit.cut.length) fail(ctx, `the header at ${width} px: ${JSON.stringify(fit)}`);
+      else ok(`the header at ${width} px: one 44 px line, no control's words cut (find box ${fit.findW} px)`);
+    }
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.waitForTimeout(300);
+  }
 
   // Council 2, item 7: once the first level is drawn, the other levels' geometry and the grid are
   // fetched in idle time, one at a time, and the Loading pill never shows for them.
@@ -634,7 +770,7 @@ async function runOne(browser, size, theme) {
     if (phone ? hint !== "none" : hint === "none") fail(ctx, `the "/" hint is ${hint} on the ${size.name}`);
     else ok(`the "/" hint: ${hint} on the ${size.name}`);
     const want = await tokenColour(page, "--border-control");
-    const edges = await page.evaluate(() => [".find input", ".chip", ".icon-btn"].map((sel) => [sel, getComputedStyle(document.querySelector(sel)).borderTopColor]));
+    const edges = await page.evaluate(() => [".find input", ".chip", ".map-tool"].map((sel) => [sel, getComputedStyle(document.querySelector(sel)).borderTopColor]));
     const off = edges.filter(([, c]) => c !== want);
     if (off.length) fail(ctx, `controls without the control edge ${want}: ${JSON.stringify(off)}`);
     else ok(`controls take the control edge (${want}): ${edges.map(([s]) => s).join(", ")}`);
@@ -813,20 +949,32 @@ async function runOne(browser, size, theme) {
     else ok(msg);
     await stillness(page, ctx, `"${levelNames[n - 2]}" at the opening view`);
 
-    // A tap on a crowded place zooms in about it and selects nothing.
+    // A tap on a crowded place zooms in about it and selects nothing. At the opening view of a
+    // dense level (Pakistan's districts) there is one; where every unit is wide enough there to tap
+    // for sure (Testland's 36 districts, each over 48 px on a phone), the map is first zoomed out a
+    // step at a time, at most 3, until one is crowded: the tap is tested all the same.
     if (phone) {
-      const sb = await page.locator(".maplibregl-canvas").boundingBox();
-      let spot = null;
-      for (let j = 2; j < 10 && !spot; j++) {
-        for (let i = 2; i < 8 && !spot; i++) {
-          const pt = [(sb.width * i) / 10, (sb.height * j) / 12];
-          const u = await page.evaluate((q) => window.__anoraMapDebug.underFinger(q), pt);
-          if (u.units > 1 && u.zoom) spot = pt;
+      let sb = null, spot = null, out = 0;
+      for (; out <= 3 && !spot; out++) {
+        if (out) {
+          await page.evaluate(([l, x, y, z]) => { location.hash = `level=${l}&at=${x},${y}&z=${z}`; },
+            [levelOfTab(n - 2), first.lng.toFixed(5), first.lat.toFixed(5), (first.zoom - out).toFixed(3)]);
+          await idle(page, ctx);
+        }
+        sb = await page.locator(".maplibregl-canvas").boundingBox();
+        for (let j = 2; j < 10 && !spot; j++) {
+          for (let i = 2; i < 8 && !spot; i++) {
+            const pt = [(sb.width * i) / 10, (sb.height * j) / 12];
+            const u = await page.evaluate((q) => window.__anoraMapDebug.underFinger(q), pt);
+            if (u.units > 1 && u.zoom) spot = pt;
+          }
         }
       }
-      if (!spot) fail(ctx, "no crowded place found at the opening view to test a tap");
+      out--;
+      if (!spot) fail(ctx, `no crowded place found at the opening view, nor ${out} zoom steps out from it, to test a tap`);
       else {
-        const z0 = st.zoom;
+        const z0 = (await mapState(page)).zoom;
+        if (out) ok(`no crowded place at the opening view (zoom ${st.zoom.toFixed(2)}); one at zoom ${z0.toFixed(2)}, ${out} step(s) out`);
         await page.touchscreen.tap(sb.x + spot[0], sb.y + spot[1]);
         await page.waitForTimeout(600);
         await idle(page, ctx);
@@ -988,7 +1136,7 @@ async function runOne(browser, size, theme) {
         const hs = heights(up);
         if (down.snap !== "peek" || up.snap !== "half" || down.height > hs.peek + 2 || up.height > hs.half + 2) {
           fail(ctx, `drag on the handle: down -> ${down.snap} (${Math.round(down.height)} px), up to the middle -> ${up.snap} (${Math.round(up.height)} px); heights ${JSON.stringify(hs)}`);
-        } else ok(`drag on the handle: down -> peek (${Math.round(down.height)} px), up to the middle -> half (${Math.round(up.height)} px)`);
+        } else ok(`drag on the handle${launch.ENGINE === "chromium" ? "" : " (the mouse's)"}: down -> peek (${Math.round(down.height)} px), up to the middle -> half (${Math.round(up.height)} px)`);
         // The button steps through the same heights: half -> full -> peek -> half.
         const steps = [];
         for (let k = 0; k < 3; k++) {
@@ -1105,20 +1253,37 @@ async function runOne(browser, size, theme) {
     if (notice !== want) fail(ctx, `software-WebGL notice shown ${notice} time(s) at the hexagons; want ${want} (renderer ${RENDERER})`);
     else ok(`software-WebGL notice at the hexagons: ${want ? "shown" : "not shown"} (renderer ${RENDERER})`);
   }
-  const hex = await scan(page, (t, s) => s.startsWith("Hexagon"), 1, 40);
+  // A hexagon whose middle is on the map, under no notice: where the hexagons are large on screen
+  // (Testland's 36 districts, fitted to one at a time by the find step, give 110 px hexagons), the
+  // first one met near the map's edge can have its middle off the map, or under the software-WebGL
+  // notice, where the pointer moved there would reach no hexagon at all.
+  const hex = await scan(page, async (t, s) => {
+    if (!s.startsWith("Hexagon")) return false;
+    const [lat, lng] = h3.cellToLatLng(t);
+    const [[x, y]] = await pagePoints(page, [[lng, lat]]);
+    return page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.classList.contains("maplibregl-canvas"), [x, y]);
+  }, 1, 40);
   if (hex.length) {
     // The hexagon is then pointed at in its middle, which the hover must name too: a grid point
     // can fall within a pixel or two of an edge, where the hexagon drawn (straight edges between
     // its corners) and the cell containing the point (H3's curved edges) can differ, and where
     // zooming in (a phone's taps) can tip it to the neighbour. On software WebGL the hover
-    // catches up slowly, so it is given up to 8 s.
+    // catches up slowly, so the check waits for the hexagons' hover event at that point (the
+    // __anoraMapDebug.hexHovers counter), up to the idle limit, and then for the tooltip it drew.
     const [lat, lng] = h3.cellToLatLng(hex[0].title);
     const [[cx, cy]] = await pagePoints(page, [[lng, lat]]);
+    const box = await page.locator(".maplibregl-canvas").boundingBox();
+    const before = await page.evaluate(() => window.__anoraMapDebug.hexHovers().count);
     await page.mouse.move(cx, cy);
-    const named = await page.waitForFunction((t) => document.querySelector(".tooltip .tt-title")?.textContent === t, hex[0].title, { timeout: 8000 })
+    const event = await page.waitForFunction(([n, x, y]) => {
+      const h = window.__anoraMapDebug.hexHovers();
+      return h.count > n && Math.abs(h.x - x) <= 1 && Math.abs(h.y - y) <= 1 && h;
+    }, [before, cx - box.x, cy - box.y], { timeout: IDLE_LIMIT_MS }).then((h) => h.jsonValue(), () => null);
+    const named = event?.title === hex[0].title && await page.waitForFunction((t) => document.querySelector(".tooltip .tt-title")?.textContent === t, hex[0].title, { timeout: 5000 })
       .then(() => true, () => false);
     const now = await page.evaluate(() => document.querySelector(".tooltip .tt-title")?.textContent ?? null);
-    if (!named) fail(ctx, `the hover at the middle of hexagon ${hex[0].title} names ${now}`);
+    if (!event) fail(ctx, `no hover event at the middle of hexagon ${hex[0].title} within ${IDLE_LIMIT_MS / 1000} s`);
+    else if (!named) fail(ctx, `the hover at the middle of hexagon ${hex[0].title} names ${event.title}; the tooltip ${now}`);
     else ok(`the hover at the middle of hexagon ${hex[0].title} names it`);
     Object.assign(hex[0], { x: cx, y: cy });
   }
@@ -1244,7 +1409,7 @@ async function runOne(browser, size, theme) {
   } else {
     ok("no study area recorded; none shown");
   }
-  // Council 2, item 14: on a phone the header's facts open the checks panel; not on the desktop.
+  // Council 2, item 14: the header's facts head the checks panel (on the desktop too since decision 12: the rail's head cuts them).
   {
     const about = await page.evaluate(() => {
       const el = document.querySelector(".about-frame");
@@ -1253,13 +1418,10 @@ async function runOne(browser, size, theme) {
       const first = document.querySelector("#checks-panel .sheet-body")?.firstElementChild;
       return { shown: r.height > 0, text: el.innerText.replace(/\s+/g, " "), first: first === el };
     });
-    if (phone) {
-      const want = ["About this frame", "Boundaries: ", "H3 resolution ", project.country];
-      const miss = want.filter((w) => !(about?.text ?? "").includes(w));
-      if (!about?.shown || !about.first || miss.length) fail(ctx, `About this frame on the phone: ${JSON.stringify(about)}; missing ${JSON.stringify(miss)}`);
-      else ok(`About this frame at the top of the checks panel: "${about.text}"`);
-    } else if (about?.shown) fail(ctx, "About this frame is shown on the desktop");
-    else ok("About this frame hidden on the desktop (the header has the facts)");
+    const want = ["About this frame", "Boundaries: ", "H3 resolution ", project.country];
+    const miss = want.filter((w) => !(about?.text ?? "").includes(w));
+    if (!about?.shown || !about.first || miss.length) fail(ctx, `About this frame on the ${size.name}: ${JSON.stringify(about)}; missing ${JSON.stringify(miss)}`);
+    else ok(`About this frame at the top of the checks panel: "${about.text}"`);
   }
   shots.push(await shot(page, ctx, "checks"));
   await noSideScroll(page, ctx);
@@ -1277,6 +1439,107 @@ async function runOne(browser, size, theme) {
   });
   if (!ring || ring.outline.startsWith("none")) fail(ctx, `no focus ring on the first control: ${JSON.stringify(ring)}`);
   else ok(`focus ring on first Tab: ${JSON.stringify(ring)}`);
+
+  // PLAN_1_0 A11: rings for the keyboard only. A section opened with the mouse (or a tap) focuses
+  // its heading without a ring; Tab from there rings the next control; the same section opened
+  // with Enter rings its heading.
+  const headRing = () => page.evaluate(() => {
+    const a = document.activeElement;
+    if (!a?.matches(".sheet-title h2")) return null;
+    const s = getComputedStyle(a);
+    return { style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
+  });
+  const focusRing = () => page.evaluate(() => {
+    const a = document.activeElement;
+    if (!a || a === document.body) return null;
+    const s = getComputedStyle(a);
+    return { tag: a.tagName, cls: String(a.className), style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
+  });
+  const opener = phone ? "log" : "data";   // the phone's bar is the reader's (decision 12)
+  const item = page.locator(`.rail-item[data-section="${opener}"]`);
+  await act(item);
+  const mouseHead = await page.waitForFunction(() => document.activeElement?.matches(".sheet-title h2"), null, { timeout: 3000 }).then(headRing, () => null);
+  if (!mouseHead || mouseHead.style !== "none") fail(ctx, `a ${phone ? "tap" : "click"} on a section rings its heading: ${JSON.stringify(mouseHead)}`);
+  else ok(`no ring on the heading after a ${phone ? "tap" : "click"}`);
+  await page.keyboard.press("Tab");
+  const tabbed = await focusRing();
+  if (!tabbed || tabbed.style === "none" || tabbed.width < 2) fail(ctx, `no ring after Tab from the heading: ${JSON.stringify(tabbed)}`);
+  else ok(`Tab from the heading rings the next control: ${JSON.stringify(tabbed)}`);
+  await page.keyboard.press("Escape");
+  const toItem = await page.waitForFunction((f) => document.activeElement?.matches(`.rail-item[data-section="${f}"]`), opener, { timeout: 3000 }).then(() => true, () => false);
+  if (!toItem) {
+    fail(ctx, `Esc left focus on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))}, not the ${opener} item`);
+    await item.focus();
+  } else ok(`Esc returns focus to the ${opener} item`);
+  await page.keyboard.press("Enter");
+  const keyHead = await page.waitForFunction(() => document.activeElement?.matches(".sheet-title h2"), null, { timeout: 3000 }).then(headRing, () => null);
+  if (!keyHead || keyHead.style === "none" || keyHead.width < 2) fail(ctx, `Enter on a section leaves its heading without a ring: ${JSON.stringify(keyHead)}`);
+  else ok(`ring on the heading after Enter: ${JSON.stringify(keyHead)}`);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("#section-panel")?.hidden !== false, null, { timeout: 3000 }).catch(() => fail(ctx, "Esc did not close the section"));
+
+  // Decision 12: the phone is a reader. Its bar is the result, the log, the map and Review, and Settings; a link to an
+  // editing view says it opens on a larger screen, with Copy link, keeping its address; Review opens the review sheet.
+  if (phone) {
+    const bar = (await page.locator(".rail-item").evaluateAll((els) => els.map((e) => e.dataset.section))).join(",");
+    if (bar !== "result,log,map,review,settings") fail(ctx, `the phone's bar holds ${bar}`);
+    else ok(`the phone's bar: ${bar}`);
+    for (const view of ["datasets", "explore", "plan", "code"]) {
+      await page.evaluate((v) => { location.hash = `level=1&view=${v}`; }, view);
+      const got = await page.waitForSelector(".rail-elsewhere", { timeout: 10000 }).then(() => page.evaluate(() => ({
+        h: document.querySelector(".rail-elsewhere h2")?.textContent, copy: !!document.querySelector(".rail-elsewhere-copy"),
+        hosts: [...document.querySelectorAll("#section-panel .section-host:not([hidden])")].map((e) => e.dataset.host).join(),
+        hash: location.hash })), () => null);
+      if (!got || !/opens on a larger screen$/.test(got.h ?? "") || !got.copy || got.hosts !== "elsewhere" || !got.hash.includes(`view=${view}`)) fail(ctx, `a link to ${view} on the phone: ${JSON.stringify(got)}`);
+      else ok(`a link to ${view} on the phone: "${got.h}" with Copy link, the address kept`);
+    }
+    shots.push(await shot(page, ctx, "reader-elsewhere"));
+    await act(page.locator('.rail-item[data-section="review"]'));
+    const review = await page.waitForSelector(".cj-review[open]", { timeout: 10000 }).then(() => true, () => false);
+    if (!review) fail(ctx, "Review on the phone's bar did not open the review sheet");
+    else ok("Review on the phone's bar opens the log's review sheet");
+    await act(page.locator('.rail-item[data-section="map"]'));
+    await page.waitForFunction(() => document.querySelector("#section-panel")?.hidden !== false, null, { timeout: 3000 }).catch(() => fail(ctx, "Map on the phone's bar did not close the section"));
+    // Focus on the phone's bar: Esc returns it to the item that opened the section (none of Result, Log and Review is
+    // named as its section is), and a view opened by its address makes its item the one Tab reaches.
+    const active = () => page.evaluate(() => document.activeElement?.dataset?.section ?? document.activeElement?.outerHTML.slice(0, 80));
+    for (const id of ["result", "log", "review", "settings"]) {
+      await page.locator(`.rail-item[data-section="${id}"]`).focus();
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.activeElement?.matches(".sheet-title h2"), null, { timeout: 5000 }).catch(() => {});
+      await page.keyboard.press("Escape");
+      const back = await page.waitForFunction((f) => document.activeElement?.matches(`.rail-item[data-section="${f}"]`), id, { timeout: 3000 }).then(() => true, () => false);
+      if (!back) fail(ctx, `Esc from ${id} on the phone left focus on ${await active()}`);
+      else ok(`Esc from ${id} on the phone returns focus to its item`);
+    }
+    for (const view of ["result", "log"]) {
+      const fresh = await page.context().newPage();
+      await fresh.goto(`${url}#view=${view}`, { waitUntil: "domcontentloaded" });
+      await fresh.waitForSelector(`.rail-item[data-section="${view}"][aria-current="true"]`, { timeout: 60000 }).catch(() => {});
+      const tabbable = await fresh.evaluate(() => [...document.querySelectorAll(".rail-item")].filter((e) => e.tabIndex === 0).map((e) => e.dataset.section).join());
+      await fresh.close();
+      if (tabbable !== view) fail(ctx, `#view=${view} on the phone: the bar's item Tab reaches is "${tabbable}"`);
+      else ok(`#view=${view} on the phone: Tab reaches the bar's ${view} item`);
+    }
+    // The log's own New test tab opens elsewhere: focus goes to that sheet's heading, not to the page.
+    await page.evaluate(() => { location.hash = "level=1&view=log"; });
+    const newTest = page.locator("[data-host=cj] .cj-view", { hasText: /^New test$/ });
+    await newTest.waitFor({ timeout: 10000 });
+    await newTest.focus();
+    await page.keyboard.press("Enter");
+    const toHead = await page.waitForFunction(() => document.activeElement?.matches(".rail-elsewhere h2"), null, { timeout: 3000 }).then(() => true, () => false);
+    if (!toHead) fail(ctx, `the log's New test tab on the phone left focus on ${await active()}`);
+    else ok("the log's New test tab on the phone takes focus to its sentence's heading");
+    // Export opened from the log: closing it returns focus to the bar's Log, which stands for Test on a phone.
+    await page.evaluate(() => { location.hash = "level=1&view=log"; });
+    await page.locator(".cj-export-open").click();
+    await page.locator('#export-panel button[aria-label^="Close"]').first().click();
+    const toLog = await page.waitForFunction(() => document.activeElement?.matches('.rail-item[data-section="log"]'), null, { timeout: 3000 }).then(() => true, () => false);
+    if (!toLog) fail(ctx, `closing the export sheet on the phone left focus on ${await active()}`);
+    else ok("closing the export sheet on the phone returns focus to the bar's Log");
+    await act(page.locator('.rail-item[data-section="map"]'));
+    await page.waitForFunction(() => document.querySelector("#section-panel")?.hidden !== false, null, { timeout: 3000 }).catch(() => fail(ctx, "Map on the phone's bar did not close the section"));
+  }
 
   if (size.width < 720) {
     const small = await page.evaluate(() => [...document.querySelectorAll(".level-btn, .icon-btn, .chip, .btn, .find-match, .maplibregl-ctrl-group button, .find input")]
@@ -1299,7 +1562,7 @@ async function runOne(browser, size, theme) {
       .map(([x, y]) => [x - box.x, y - box.y]);
     for (const step of ["there", "back"]) {
       await page.evaluate((q) => window.__anoraMapDebug.probeStart(q), pts);
-      await page.locator(".actions .icon-btn").click();
+      await flipTheme(page);
       await page.waitForTimeout(800);
       await idle(page, ctx);
       const frames = await page.evaluate(() => window.__anoraMapDebug.probeStop());
@@ -1308,8 +1571,11 @@ async function runOne(browser, size, theme) {
       if (pts.length < 4 || frames.length < 2 || worst < pts.length) {
         fail(ctx, `theme switch to ${to}: ${frames.length} frames; the fewest showed the frame at ${worst} of ${pts.length} points: ${JSON.stringify(frames.slice(0, 40))}`);
       } else ok(`theme switch to ${to}: all ${frames.length} rendered frames showed the frame at all ${pts.length} points`);
-      if (to === "dark") await darkBasemap(page, ctx, "after switching to dark");
-      await noBasemapBorders(page, ctx, `after switching to ${to}`);
+      if (kind !== "style") await bundledTokens(page, ctx, `after switching to ${to}`);
+      else {
+        if (to === "dark") await darkBasemap(page, ctx, "after switching to dark");
+        await noBasemapBorders(page, ctx, `after switching to ${to}`);
+      }
     }
     await act(buttons.nth(n - 1));
     await idle(page, ctx);
@@ -1318,7 +1584,7 @@ async function runOne(browser, size, theme) {
   // The theme toggle: flips the theme and is remembered across a reload.
   if (size.name === "desktop") {
     const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    await page.locator(".actions .icon-btn").click();
+    await flipTheme(page);
     await page.waitForTimeout(300);
     const flipped = await page.evaluate(() => ({ t: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor }));
     if (basemap === "loaded") {
@@ -1350,7 +1616,7 @@ async function runOne(browser, size, theme) {
     const kept = await page.evaluate(() => document.documentElement.dataset.theme);
     if (flipped.bg === before || kept !== flipped.t) fail(ctx, `theme toggle: ${before} -> ${JSON.stringify(flipped)}, after reload ${kept}`);
     else ok(`theme toggle: ${before} -> ${flipped.bg} (${flipped.t}), kept after reload`);
-    await page.evaluate(() => { try { localStorage.clear(); } catch { /* */ } });
+    await resetSettings(page, { theme: "system" });
   }
 
   // Council 2, item 14: a phone held sideways (844 x 390, touch): no meta line, the level tabs and
@@ -1394,7 +1660,9 @@ async function runOne(browser, size, theme) {
 
   if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);
   else ok("no console errors");
-  if (OFFLINE && basemap !== "unavailable") fail(ctx, `offline, but the basemap status is ${basemap}`);
+  if (OFFLINE && basemap !== "loaded") fail(ctx, `offline, but the basemap status is ${basemap}; the bundled one needs no network`);
+  if (elsewhere.length) fail(ctx, `the page asked hosts other than 127.0.0.1: ${JSON.stringify([...new Set(elsewhere.map((u) => new URL(u).host))])} (${elsewhere.length} requests, first ${elsewhere[0]})`);
+  else ok("the page asked no host but 127.0.0.1");
   report.push({ ctx, basemap, basemapRequestFailures: basemapFailures.length, levels: levelNames, shots });
   await context.close();
 }
@@ -1444,6 +1712,38 @@ async function extraDesktop(context, ctx, project) {
     if (bad.length) fail(ctx, `made-up checks: ${bad.join("; ")}: ${got.text.slice(0, 400)}`);
     else ok(`made-up checks: chip "${chip}", order ${got.order}, PROJ string in code`);
     await page.keyboard.press("Escape");
+
+    // Decision 12: Data snaps to 420 or 720 px (its edge pressed, ArrowLeft, a drag of 90 px that snaps back, one of
+    // 210 px that snaps on); Code opens at 60% of the window, with its whole-width button and no edge.
+    {
+      const w = () => page.evaluate(() => Math.round(document.querySelector("#section-panel").getBoundingClientRect().width));
+      const drag = async (dx) => {
+        const b = await page.locator(".section-resize").boundingBox();
+        await page.mouse.move(b.x + b.width / 2, b.y + 300);
+        await page.mouse.down();
+        await page.mouse.move(b.x + b.width / 2 + dx, b.y + 300, { steps: 6 });
+        await page.mouse.up();
+      };
+      await page.locator('.rail-item[data-section="data"]').click();
+      await page.waitForSelector('#section-panel[data-section="data"]:not([hidden]) .section-resize');
+      const seen = [await w()];
+      await page.locator(".section-resize").click();
+      seen.push(await w());
+      await page.locator(".section-resize").press("ArrowLeft");
+      seen.push(await w());
+      await drag(90);
+      seen.push(await w());
+      await drag(210);
+      seen.push(await w());
+      await page.locator('.rail-item[data-section="code"]').click();
+      await page.waitForSelector('#section-panel[data-section="code"]:not([hidden]) .section-whole', { timeout: 30000 });
+      const code = await page.evaluate(() => ({ w: Math.round(document.querySelector("#section-panel").getBoundingClientRect().width),
+        edge: !!document.querySelector("#section-panel .section-resize"), win: innerWidth }));
+      if (seen.join() !== "420,720,420,420,720" || code.edge || Math.abs(code.w - 0.6 * code.win) > 2) fail(ctx, `the column snap: Data ${seen.join(" -> ")} px; Code ${JSON.stringify(code)}`);
+      else ok(`Data snaps ${seen.join(" -> ")} px; Code opens at ${code.w} of ${code.win} px with no edge`);
+      await page.locator('.rail-item[data-section="code"]').click();
+      await resetSettings(page, { widths: {} });
+    }
 
     // Council 2, item 13: below 1024 px one sheet at a time (at 760 px, opening the checks closes
     // the card); from 1024 px a card and the checks panel sit side by side without overlapping.
@@ -1548,17 +1848,11 @@ const SOFTWARE_RE = /swiftshader|llvmpipe|softpipe|basic render/i;
   // fallback (a notice instead), so software is not a path a reader is meant to take.
   // VERIFY_SOFTWARE_GL=1 runs on SwiftShader, where the hexagons take seconds per frame.
   const software = process.env.VERIFY_SOFTWARE_GL === "1";
-  const browser = await chromium.launch({ args: software ? [] : require("../../tools/perf/gpu_args.cjs") });
-  {
-    const p = await browser.newPage();
-    RENDERER = await p.evaluate(() => {
-      const gl = document.createElement("canvas").getContext("webgl2");
-      const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
-      return gl ? String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : "no WebGL2";
-    });
-    await p.close();
-    console.log(`renderer: ${RENDERER}`);
-  }
+  // The engine is VERIFY_ENGINE's (launch.cjs, which prints it and the renderer first); the GPU flags are Chromium's.
+  const browser = await launch({ gpu: !software });
+  RENDERER = launch.renderer;
+  // Each pass changes the project (its column): without a session say how to get one, once, not in every pass.
+  try { await token.session(url); } catch (e) { console.log(`FAIL ${e.message}`); await browser.close(); process.exit(1); }
   try {
     contexts: for (const size of SIZES) {
       for (const theme of THEMES) {

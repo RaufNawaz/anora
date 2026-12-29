@@ -11,6 +11,12 @@ export function count(n: number): string {
   return nf0.format(n);
 }
 
+/** A file's size as the server says it (src/anora/server/ingest_routes.py, megabytes): MB of 2**20 bytes, rounded up
+ * to one decimal so a file over the limit never reads as the limit; under 1 MB, in bytes. */
+export function megabytes(n: number): string {
+  return n < 2 ** 20 ? `${count(n)} bytes` : `${(Math.ceil((n * 10) / 2 ** 20) / 10).toLocaleString("en-US")} MB`;
+}
+
 /** An area in km2: whole numbers from 1,000 up, one decimal from 10, two below. */
 export function area(km2: number | null): string {
   if (km2 === null || !Number.isFinite(km2)) return "not recorded";

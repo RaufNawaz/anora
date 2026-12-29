@@ -13,6 +13,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from anora import project as proj
 from anora.workbench import EXT, LANGS, language
 from anora.workbench import table as tb
 
@@ -74,8 +75,7 @@ def write_for(project_dir, ctx, e: dict) -> str | None:
     body = text(project_dir, ctx, e, lang)
     if "anora: table " not in body and blinded_in(project_dir, e["spec"]):    # data inline: not while blinded
         return None
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_bytes(body.encode("utf-8"))
+    proj.write_bytes(f, body.encode("utf-8"))     # whole or absent: a cut-short file would never be written again
     return rel
 
 
@@ -94,8 +94,10 @@ def add_to_main(project_dir, rel: str, write: bool = False, base_sha256: str | N
     """The level's main file with rel's body (its table lines left out) appended under a comment naming the file
     and its test; a main file not there yet starts with the table lines, loaded once at its top. With write False
     nothing is written and sha256 is the main file's now (None when absent), to pass back as base_sha256; with write
-    True the main file is written (Conflict unless base_sha256 is its version now) and sha256 is the new one. The
-    main file then counts the names rel owns as made by it, so its table leaves them out (Stata's gen would fail).
+    True the main file is written (Conflict unless base_sha256 is its version now, None: there was none, checked
+    again with the write under files.write's lock) and sha256 is the new one. The
+    main file then counts the names rel owns as made by it (and those kept from rel later: variables.keep), so its
+    table leaves them out (Stata's gen would fail).
     Returns {main, before, after, sha256}."""
     from anora.workbench import COMMENT, Conflict, WorkbenchError, files, main_path, need_language
     from anora.workbench import variables as wv
@@ -116,10 +118,13 @@ def add_to_main(project_dir, rel: str, write: bool = False, base_sha256: str | N
     after = top.rstrip("\n") + "\n\n" + head + "\n" + tb.without_block(f["text"]).rstrip("\n") + "\n"
     if not write:
         return {"main": main, "before": before, "after": after, "sha256": now}
-    if now is not None and base_sha256 != now:
+    if base_sha256 != now:
         raise Conflict(f"{main} changed since it was shown; look at the change again")
-    sha = files.write(project_dir, main, after)["sha256"]
-    wv.set_made(project_dir, main, set(wv.made(project_dir).get(main, [])) | set(wv.owned_by(project_dir, rel)))
+    try:
+        sha = files.write(project_dir, main, after, now)["sha256"]      # after was made from the bytes read as now
+    except Conflict:
+        raise Conflict(f"{main} changed since it was shown; look at the change again") from None
+    wv.set_made(project_dir, main, wv.owned_by(project_dir, rel), add=True)
     return {"main": main, "before": before, "after": after, "sha256": sha}
 
 

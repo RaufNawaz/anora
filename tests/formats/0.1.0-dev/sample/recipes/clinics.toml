@@ -1,0 +1,34 @@
+# Anora dataset recipe: how this dataset is read and matched to the frame. Tracked in git;
+# `anora rebuild` replays it with the verdicts in matches/<key>.tsv. Codebook fields per column:
+# label, unit (of measure), direction, year, caveat (text, empty when not stated); count,
+# population, rate (true or false; rate: a rate or share, whose total means nothing) and
+# native_level (the level the value was really measured at) are left out until stated.
+# Nothing here is filled in by Anora.
+
+[source]
+file = "clinics.csv"
+sha256 = "a6a995fa072ebdf973e66404f27599a4250dbcc6d93a2efac43ebc67e5ce0ba3"
+format = "csv"
+rows = 1140
+kind = "points"
+
+[points]
+lat_column = "lat"
+lon_column = "lon"
+urban_column = ""
+displacement = "none"
+max_outside = 0
+value_column = ""
+value_stat = ""
+contains_coordinates = true
+
+[[columns]]
+name = "n_clinics"
+label = "Clinics (count, made up for the sample)"
+unit = "clinics"
+direction = ""
+count = true
+year = ""
+caveat = "made up for the sample"
+modelled = false
+method = "count of the points of clinics.csv (latitude 'lat', longitude 'lon') in the unit (a point on a shared edge goes to the first unit in the frame's order); hexagons: the H3 cell (resolution 5) holding the point"

@@ -1,0 +1,29 @@
+{#- Anora's changes to the built-in "mkdocs" theme (manual/mkdocs.yml). The page is served under Anora's
+    Content-Security-Policy (src/anora/ledger.py, csp), which allows scripts from this server only and no inline one, so
+    the theme's inline script (the page's base URL and the keyboard shortcuts) is a file that reads them from its own
+    tag. Nothing is loaded from another host: no analytics, no highlight.js from a CDN, no link out in the footer.
+    "Back to Anora" leads to the address the manual is served under (/manual/'s parent, or /p/<id>/'s), since door B
+    opens the manual in Anora's own window, which has no back button. -#}
+{% extends "base.html" %}
+
+{%- block site_name %}
+                <a class="navbar-brand" href="{{ nav.homepage.url|url }}">{{ config.site_name }}</a>
+                <a class="nav-link text-light text-nowrap me-auto" href="{{ base_url }}/../">Back to Anora</a>
+{%- endblock %}
+
+{%- block libs %}{% endblock %}
+{%- block analytics %}{% endblock %}
+
+{%- block footer %}
+            <hr>
+            <p>Anora serves this manual from this computer; nothing on these pages loads from another one. Built with MkDocs.</p>
+{%- endblock %}
+
+{%- block scripts %}
+        <script src="{{ 'js/bootstrap.bundle.min.js'|url }}"></script>
+        <script src="{{ 'js/page_data.js'|url }}" data-base-url="{{ base_url }}" data-shortcuts='{{ config.theme.shortcuts|tojson }}'></script>
+        <script src="{{ 'js/base.js'|url }}"></script>
+        {%- for script in config.extra_javascript %}
+        {{ script|script_tag }}
+        {%- endfor %}
+{%- endblock %}

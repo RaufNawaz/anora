@@ -116,7 +116,7 @@ def test_server_and_blinding(root, tmp_path):
         ok = c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines&y=welfare")
         assert ok.status_code == 200 and ok.json()["n_pairs"] > 0
         assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=nope").status_code == 422
-        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
         assert c.put("/api/plan", headers=W, json=body).status_code == 200
         assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines&y=welfare").status_code == 403
         assert c.get(f"/api/explore?unit={sp.FINE_KEY}&x=n_shrines").status_code == 200
@@ -373,7 +373,7 @@ def test_minimum_detectable_effect(built, root, tmp_path):
     with TestClient(create_app(root, web_dist=tmp_path), base_url=BASE) as c:
         q = f"/api/power?unit={sp.FINE_KEY}&x=n_shrines:log1p&c=lights"
         assert c.get(q).json()["rows"][0]["mde"] == pytest.approx(want, rel=1e-12)
-        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
         assert c.put("/api/plan", headers=W, json=body).status_code == 200
         assert c.get(q).status_code == 200                              # the outcome is not read
         assert c.get(f"/api/power?unit={sp.FINE_KEY}&x=lights,welfare").status_code == 403

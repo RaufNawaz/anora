@@ -44,7 +44,7 @@
 .cj-form .choice { display: flex; align-items: center; gap: 8px; font-weight: 400; min-height: 28px; margin: 0; }
 .cj-form .choice input { margin: 0; accent-color: var(--accent); width: 16px; height: 16px; }
 .cj-form .field .note { margin: 4px 0 0; }
-.cj-form select, .cj-form textarea, .cj-form input[type="number"], .cj-form input[type="text"] {
+.cj-form select, .cj-actions select, .cj-form textarea, .cj-form input[type="number"], .cj-form input[type="text"] {
   min-height: var(--control-h);
   max-width: 100%;
   padding: 0.25em 8px;
@@ -101,14 +101,17 @@
 }
 .offprint .cj-hypothesis .facts { margin-bottom: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .cj-hypothesis .facts dd { overflow-wrap: break-word; }
-.cj-statement { margin-bottom: 12px; font-style: italic; font-size: 1.0625rem; line-height: 1.45; }
-.cj-verdicts { margin: 0 0 12px; padding-left: 1.1em; }
+.cj-statement { margin-bottom: 12px; font-family: var(--font-serif); font-style: italic; font-size: 1.1875rem; font-variation-settings: "opsz" 24; line-height: 1.4; }
+.cj-verdicts { margin: 0 0 12px; padding-left: 1.1em; font-family: var(--font-serif); }   /* verdict sentences are read */
 .cj-verdicts li { margin-bottom: 6px; }
 .cj-verdicts li::marker { color: var(--text-muted); }
 .cj-term { font-weight: 600; }
 .cj-bh { font-variant-numeric: tabular-nums; }
 .cj-text { margin-bottom: 4px; }
 .cj-table-note { margin-top: 6px; }
+/* Asked before R installs a package (ResultCard's Runs; PLAN_1_0 0.3). */
+.cj-ask { margin: 6px 0; padding: 8px 10px; border: 1px solid var(--warn); border-radius: var(--radius); background: var(--warn-bg); font-size: var(--fs-sm); }
+.cj-ask p { margin: 0 0 6px; }
 .cj-sample { margin-top: 12px; }
 .cj-hidden-note { margin: 6px 0 0; }
 .cj-caveats li { font-size: var(--fs-sm); margin-bottom: 6px; }
@@ -213,7 +216,7 @@
 .cj-every-table tr.cj-as-tested > * { background: var(--accent-soft); }
 .cj-every-table thead th { white-space: normal; }
 
-/* Plots: hairline axes, the zero line dashed, marks in the text colour, the one accent for the test. */
+/* Plots: hairline axes, the zero line dashed, marks in the text colour. */
 .cj-plot, .sc-plot { width: 100%; margin: 4px 0 6px; }
 .cj-plot svg, .sc-plot svg { display: block; overflow: visible; font-family: var(--font); }
 .plot-axis { stroke: var(--border-strong); stroke-width: 1; }
@@ -237,13 +240,14 @@
 .sc-ci { stroke: var(--text-muted); stroke-opacity: 0.55; stroke-width: 1.5; }
 .sc-dot { fill: var(--surface); stroke: var(--text); stroke-width: 1.4; }
 .sc-sig .sc-dot { fill: var(--text); }
-.sc-tested .sc-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
-.sc-tested .sc-ci { stroke: var(--accent); stroke-opacity: 1; }
-.sc-tested-label { fill: var(--accent); font-size: 11px; font-weight: 600; }
+/* The specification as tested is the logged test: in the seal's ochre words, as recorded things are. */
+.sc-tested .sc-dot { fill: var(--seal-text); stroke: var(--surface); stroke-width: 1.5; }
+.sc-tested .sc-ci { stroke: var(--seal-text); stroke-opacity: 1; }
+.sc-tested-label { fill: var(--seal-text); font-size: 11px; font-weight: 600; }
 .sc-row-label { fill: var(--text-muted); font-size: 11px; }
 .sc-group-rule { stroke: var(--border); }
 .sc-mark { fill: var(--text); fill-opacity: 0.7; }
-.sc-mark.sc-tested { fill: var(--accent); fill-opacity: 1; }
+.sc-mark.sc-tested { fill: var(--seal-text); fill-opacity: 1; }
 /* The points rise into place once, one after another (off under reduced motion, app.css). */
 .sc-pt { transform-box: view-box; animation: sc-rise var(--dur-3) var(--ease-out) both; animation-delay: calc(min(var(--i, 0), 80) * 9ms); }
 @keyframes sc-rise { from { opacity: 0; transform: translateY(14px); } }
@@ -282,5 +286,12 @@
   .cj-log-actions .link { min-height: 44px; }
 }
 @media (pointer: coarse) {
-  .cj-form select, .cj-form textarea, .cj-form input[type="number"], .cj-form input[type="text"] { font-size: 16px; }
+  .cj-form select, .cj-actions select, .cj-form textarea, .cj-form input[type="number"], .cj-form input[type="text"] { font-size: 16px; }
 }
+
+/* Checkpoints and Resume (Unfinished.tsx): the tests and runs a stopped server left, with Resume and Discard. */
+.cj-unfinished { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; margin: 0 0 16px; }
+.cj-unfinished h3 { font-size: 1em; margin: 0 0 4px; }
+.cj-unfinished-list { list-style: none; margin: 0; padding: 0; }
+.cj-unfinished-list li { padding: 4px 0; }
+.cj-unfinished-list p { margin: 0 0 4px; }

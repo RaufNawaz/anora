@@ -15,7 +15,9 @@ geometry response and saved nothing worth having):
                                      country_name (anora.toml's when serving a project; otherwise the
                                      level-0 row's name when there is exactly one row, else null),
                                      level0_rows (how many level-0 rows the frame has), and
-                                     study_area.json's contents when the frame folder has one
+                                     study_area.json's contents when the frame folder has one;
+                                     read_only: the sentence every write is refused with (409) when a
+                                     newer Anora saved the project, else null
     GET /api/levels/{level}/units    every unit at a level, attributes only
     GET /api/levels/{level}/geometry GeoJSON for the map: build/frame/display/level_<n>.geojson when it
                                      exists and is not older than units.parquet (written by
@@ -73,10 +75,14 @@ recipe changes (anora.analysis.jobs.ContextCache); each request works on its own
 
 Every request that is not GET or HEAD passes the write guard (WriteGuard): an Origin header, when
 present, must be this server's own (http://127.0.0.1:<port> or http://localhost:<port>); the header
-X-Anora: 1 is required (a page elsewhere cannot send it without a CORS preflight, which this server
-never grants); the body must state its length and be at most 200 MB. Browsers always send Origin
+the request must carry this launch's cookie, which only the browser that opened the one-time link holds, and the
+header X-Anora: 1 (anora.server.token; a page elsewhere cannot send the header without a CORS preflight, which this
+server never grants); the body must state its length and be at most 200 MB. Browsers always send Origin
 with such requests, so an absent Origin is a program on this machine (curl, the tests), which could
 write to the project folder anyway.
+
+Every response carries a Content-Security-Policy that follows the basemap's opt-in, and the network ledger has its
+routes (/api/ledger, /api/network, /api/tools/r/install): anora.server.ledger_routes.
 
 Every cached value has its own lock, so a slow computation (the checks take over a minute on
 India) never holds up another request (a level's geometry, the grid).
@@ -111,6 +117,8 @@ from fastapi.staticfiles import StaticFiles
 
 from anora import graph
 from anora import project as anora_project
+from anora.applog import LogErrors
+from anora.applog import start as start_log
 from anora.frame.checks import read_checks, run_checks
 from anora.frame.display import (  # noqa: F401 - re-exported for callers and tests
     COORD_DECIMALS,
@@ -127,25 +135,37 @@ from anora.frame.display import (  # noqa: F401 - re-exported for callers and te
 )
 from anora.frame.io import FILES, META_FILE, frame_meta, read_frame
 from anora.frame.model import Frame
+from anora.server import resume_routes
+from anora.server import token as launch
 from anora.server.ai_routes import add_ai_routes
 from anora.server.analysis_more import add_more_analysis_routes, cached_context
 from anora.server.code_routes import add_code_routes
+from anora.server.course_routes import add_course_routes
 from anora.server.crosswalk_routes import add_crosswalk_routes
 from anora.server.explore_routes import add_explore_routes
 from anora.server.export_routes import add_export_routes
 from anora.server.formula_routes import add_formula_routes
-from anora.server.ingest_routes import add_ingest_routes, project_or_404
+from anora.server.ingest_routes import add_ingest_routes, project_or_404, upload_too_large
+from anora.server.ledger_routes import ContentSecurityPolicy, add_ledger_routes
+from anora.server.manual import add_manual
 from anora.server.paper_routes import add_paper_routes
 from anora.server.plan_routes import add_plan_routes, spec_keys
+from anora.server.port import bind_port
+from anora.server.report_routes import add_report_routes
 from anora.server.review_routes import add_review_routes
 from anora.server.rounds_routes import add_rounds_routes
+from anora.server.update_routes import add_update_routes
+from anora.server.user_routes import add_user_routes
+from anora.server.view_routes import add_view_routes
 
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 DEFAULT_PORT = 8750
 NO_CACHE = "no-cache"
 IMMUTABLE = "public, max-age=31536000, immutable"
 
-# src/anora/server/app.py -> the repository's web/dist, when running from a checkout.
+# The built map: anora/web inside an installed wheel (pyproject's force-include), else the repository's web/dist
+# when running from a checkout (src/anora/server/app.py -> parents[3]).
+PACKAGE_WEB_DIST = Path(__file__).resolve().parents[1] / "web"
 DEFAULT_WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 
 NOT_BUILT_PAGE = """<!doctype html>
@@ -153,8 +173,9 @@ NOT_BUILT_PAGE = """<!doctype html>
 <body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; line-height: 1.5">
 <h1>The map is not built yet</h1>
 <p>The server is running and the frame is loaded; the API is at <a href="/api/project">/api/project</a>.</p>
-<p>To build the map, from the repository's <code>web</code> folder run <code>npm install</code> and then
-<code>npm run build</code>, and restart the server.</p>
+<p>If you installed Anora from a release, this copy came without its map: install it again from the release's
+wheel (docs/INSTALL.md). If you run Anora from the repository, build the map: from its <code>web</code> folder run
+<code>npm install</code> and then <code>npm run build</code>, and restart the server.</p>
 </body></html>
 """
 
@@ -401,19 +422,27 @@ class HostGuard:
         await self.app(scope, receive, send)
 
 
+# Kept: the upload's preview (ingest_routes.py, describe_file) reads a table or polygons whole into memory, so lifting
+# it trades this 413 for running out of memory. The 413 for an upload names `anora data add` (upload_too_large).
 MAX_BODY_BYTES = 200 * 1024 * 1024
 READ_METHODS = ("GET", "HEAD")
+READ_POSTS = ("/api/conjectures/check", "/api/formula/check", "/api/formula/preview", "/api/report")   # write nothing
+SETTINGS_WRITES = ("/api/ledger", "/api/network", "/api/settings", "/api/updates", "/api/updates/check")   # the settings folder, never the project
 
 
 class WriteGuard:
     """Refuse a request that is not GET or HEAD unless it comes from this server's own page (see
-    the module's docstring): 403 for a foreign Origin or no X-Anora: 1, 411 for a body without a
-    length, 413 for one over `max_body` bytes."""
+    the module's docstring): 403 for a foreign Origin, an X-Anora that is not 1 or no cookie of this launch's, 411 for
+    a body without a length, 413 for one over `max_body` bytes. It also answers the one-time link (anora.server.token)."""
 
-    def __init__(self, app, max_body: int = MAX_BODY_BYTES):
-        """Wrap the ASGI app, refusing a body over max_body bytes."""
+    def __init__(self, app, max_body: int = MAX_BODY_BYTES, read_only: str | None = None,
+                 session: launch.Session | None = None):
+        """Wrap the ASGI app, refusing a body over max_body bytes, a write without the session's cookie (a new session
+        when None), and every write with read_only when it is set."""
         self.app = app
+        self.session = session or launch.Session()
         self.max_body = max_body
+        self.read_only = read_only          # a project saved by a newer Anora (PLAN_1_0 A15)
 
     def refusal(self, scope) -> tuple[int, str] | None:
         """(status, message) when the request is refused, else None."""
@@ -423,19 +452,31 @@ class WriteGuard:
         origin = h.get("origin")
         if origin is not None and origin.lower() not in own:
             return 403, f"refused: Origin {origin!r} is not this server's own page"
-        if h.get("x-anora") != "1":
-            return 403, "refused: a change needs the header X-Anora: 1"
+        if not launch.matches(h.get("x-anora")):
+            return 403, "refused: a change needs the header X-Anora: 1, which Anora's own page sends"
+        if not self.session.holds(h.get("cookie"), server[1] if server else None):
+            return 403, launch.READ_ONLY
         length = h.get("content-length")
+        if self.read_only and scope.get("path") not in READ_POSTS + SETTINGS_WRITES:
+            return 409, self.read_only
         if length is None:       # chunked bodies are refused (no size to check); no body at all is fine
             return (411, "refused: a body must state its Content-Length") if "transfer-encoding" in h else None
         if not length.isdigit():
             return 400, f"refused: Content-Length {length!r}"
+        if int(length) > self.max_body and scope.get("path", "").endswith("/api/datasets"):   # /p/<id>/ too
+            return 413, upload_too_large(scope, int(length), self.max_body)
         if int(length) > self.max_body:
             return 413, f"refused: the body is {int(length):,} bytes; the limit is {self.max_body:,}"
         return None
 
     async def __call__(self, scope, receive, send):
-        """Answer a write that refusal() refuses with its status; pass reads and other writes on."""
+        """Answer a write that refusal() refuses with its status, and the one-time link; pass the rest on."""
+        if scope["type"] == "http" and scope["method"] in READ_METHODS:
+            answer = launch.link_answer(self.session, scope)
+            if answer is not None:
+                await send({"type": "http.response.start", "status": answer[0], "headers": answer[1]})
+                await send({"type": "http.response.body", "body": answer[2]})
+                return
         if scope["type"] == "http" and scope["method"] not in READ_METHODS:
             refused = self.refusal(scope)
             if refused is not None:
@@ -490,7 +531,7 @@ def add_dataset_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> No
     from anora.ingest.table import IngestError, safe_filename
 
     # Recipes, matches/<key>.tsv and layers are read, changed and rewritten: one writer at a time.
-    write_lock = threading.Lock()
+    write_lock = app.state.dataset_write_lock = threading.Lock()
 
     need_project = partial(project_or_404, proj)
 
@@ -620,13 +661,14 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
     import importlib.util
 
     from anora.analysis import jobs as jb
-    from anora.analysis import prereg, rounds
+    from anora.analysis import prereg, rounds, unit_names
     from anora.analysis.context import resolve_level_keys
     from anora.analysis.log import LOG, parse_id, read_log, run_and_log, set_hidden
     from anora.codegen.python import python_code
     from anora.codegen.r import r_code
     from anora.codegen.stata import stata_code
     from anora.external import rscript_places, stata_places
+    from anora.ingest.remove import retired
     from anora.stats.design import ensure_composite
     from anora.stats.run import TF, bh, valid_spec
 
@@ -674,6 +716,10 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
     def variables(request: Request):
         """What the conjecture form offers: the unit levels, every variable, groups and transforms."""
         ctx, codebook = context()
+        try:
+            gone = set(retired(proj))     # hidden from the pickers, still runnable (anora.ingest.remove)
+        except anora_project.ProjectError as e:          # recipes/retired.tsv cannot be read: named, not a 500
+            raise HTTPException(400, detail=str(e)) from None
         keys = resolve_level_keys({lv: n for lv, n in index.frame.level_names.items()},
                                   jb.settings(proj.folder)["level_keys"])
         level_of = {k: lv for lv, k in keys.items()}     # a Context unit key -> its frame level
@@ -683,7 +729,8 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
                        "level": level_of.get(u), "cuts": ctx.cuts_for(u)} for u in ctx.units],
             "variables": [{"key": v.key, "label": v.label, "group": v.group, "count": v.is_count(), "rate": v.rate,
                            "good": v.good, "layer": v.layer, "units": v.units,
-                           "caveat": str((codebook.get(v.key) or {}).get("caveat") or "")} for v in vs],
+                           "caveat": str((codebook.get(v.key) or {}).get("caveat") or ""),
+                           "retired": v.layer in gone} for v in vs],
             "groups": ctx.groups, "fe_at": ctx.fe_at, "expo": ctx.expo, "transforms": list(TF),
             "min_df": ctx.min_df,
         }
@@ -706,15 +753,20 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         if msg is not None:
             raise HTTPException(422, detail=msg)
 
+        return {"job": start_test({"spec": spec, "entries": len(read_log(proj.folder))})}
+
+    def start_test(args: dict, job_id: str | None = None) -> str:
+        """Queue the test of args["spec"] with a checkpoint (anora.server.resume_routes); job_id: resumed after a
+        restart, when a test of that specification logged since args["entries"] is its result, not logged again."""
         def work():
             """Run and log the test in the worker, on the data as it is when the job starts."""
+            e = resume_routes.logged_since(proj.folder, args["spec"], args["entries"]) if job_id else None
             c, _ = cache.get()
-            e = run_and_log(proj.folder, c, spec)
+            e = e or run_and_log(proj.folder, c, args["spec"])
             if "refused" in e:       # refused at run time: the job fails with the message
                 raise ValueError(e["refused"])
             return {"id": e["id"], "error": e.get("error")}
-
-        return {"job": tests.submit("test", work)}
+        return resume_routes.submit(tests, proj.folder, "test", work, args, job_id)
 
     @app.get("/api/jobs/{job_id}")
     def job(job_id: str):
@@ -730,6 +782,7 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         ctx, codebook = context()
         log = read_log(proj.folder)
         b = bh(log)      # over the whole log, hidden tests included, so hiding cannot lower a p
+        log = log if proj.redistributable else [unit_names.on_screen(ctx, e) for e in log]   # ids logged, names shown
         views = [jb.entry_view(proj.folder, ctx, codebook, e, b["adjusted"]) for e in log]
         prereg.annotate(proj.folder, views)          # plan_status: planned, deviation, exploratory, pre-seal
         rounds.annotate(proj.folder, views)          # round: the referee round a test was run in, or None
@@ -786,13 +839,26 @@ def add_analysis_routes(app: FastAPI, proj, index: FrameIndex, json_tagged) -> l
         """Queue a local run of the generated code, compared with the logged estimates."""
         if lang not in jb.LANGS:
             raise HTTPException(404, detail=f"cannot run {lang!r}; the languages are stata, r and python")
-        e, ctx = runnable(id_)
-        return {"job": runs.submit(f"run:{lang}", jb.run_local, proj.folder, ctx, e, lang)}
+        return {"job": start_run({"id": id_, "lang": lang, "runs": resume_routes.runs_logged(proj.folder, id_, lang)})}
 
+    def start_run(args: dict, job_id: str | None = None) -> str:
+        """Queue a run with a checkpoint; resumed (job_id), it is not run again when its rerun event was logged."""
+        id_, lang = args["id"], args["lang"]
+        e, ctx = runnable(id_)
+        def work():
+            """The run, unless a resumed one was logged before the server stopped."""
+            if job_id and resume_routes.runs_logged(proj.folder, id_, lang) > args["runs"]:
+                return jb.read_runs(proj.folder, e["id"]).get(lang)
+            return jb.run_local(proj.folder, ctx, e, lang)
+        return resume_routes.submit(runs, proj.folder, f"run:{lang}", work, args, job_id)
+
+    if proj is not None:                    # Checkpoints and Resume (PLAN_1_0 RESUME): a project's, never a frame's
+        resume_routes.add_resume_routes(app, proj.folder, [tests, runs], {"test": start_test, "run": start_run})
     return [tests.shutdown, runs.shutdown]
 
 
-def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BODY_BYTES) -> FastAPI:
+def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BODY_BYTES,
+               session: launch.Session | None = None) -> FastAPI:
     """The FastAPI app for a project folder (holding anora.toml) or a bare frame folder written by
     `write_frame`.
 
@@ -801,7 +867,8 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     folder: the country's name is the level-0 row's when there is exactly one, and the checks are
     computed on first request.
 
-    web_dist: the built front end to serve at `/`; None looks for the repository's `web/dist`.
+    web_dist: the built front end to serve at `/`; None looks for the package's `anora/web`, then the repository's
+    `web/dist`. session: the launch's one-time link and cookie (anora.server.token), a new one when None.
     If the frame folder holds study_area.json, its contents are returned by /api/project as
     `study_area` (otherwise `study_area` is null).
     """
@@ -834,8 +901,11 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     app = FastAPI(title="Anora", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     # No gzip: the server is on 127.0.0.1, where compressing India's taluks (3.4 MB) took 0.17 s a
     # response against 0.003 s to send them as they are (measured with curl, 30 November 2026).
+    app.add_middleware(LogErrors)          # a failing route is written to the log file (anora.applog)
     app.add_middleware(CacheControl)
-    app.add_middleware(WriteGuard, max_body=max_body)
+    session = app.state.session = session or launch.Session()   # the guard's; check routes ask it too
+    app.add_middleware(WriteGuard, max_body=max_body, read_only=proj.read_only if proj is not None else None,
+                       session=session)
     app.add_middleware(HostGuard)          # added last, so it runs first
 
     def need_level(level: int) -> None:
@@ -874,6 +944,7 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
             if np.isfinite(bounds).all() else None,
             "study_area": study_area,
             "boundaries": boundaries,
+            "read_only": proj.read_only if proj is not None else None,
         }
 
     @app.get("/api/project")
@@ -957,12 +1028,27 @@ def create_app(path: Path, web_dist: Path | None = None, max_body: int = MAX_BOD
     add_rounds_routes(app, proj.folder if proj is not None else None)
     add_explore_routes(app, proj.folder if proj is not None else None)
     add_review_routes(app, proj.folder if proj is not None else None)
+    add_course_routes(app, proj.folder if proj is not None else None)
     stops.extend(add_code_routes(app, proj.folder if proj is not None else None))
     add_formula_routes(app, proj.folder if proj is not None else None)
     add_ai_routes(app, proj.folder if proj is not None else None)
+    add_user_routes(app, path)
+    add_view_routes(app, proj)      # the column drawn on the map, in build/view.json
+    add_ledger_routes(app)
+    add_update_routes(app)          # Check for updates (anora.server.update_routes)
+    add_report_routes(app, path)
+    add_manual(app)                 # the manual at /manual/ (anora.server.manual), before the front end's mount
 
-    dist = Path(web_dist) if web_dist is not None else DEFAULT_WEB_DIST
+    dist = Path(web_dist) if web_dist is not None else next(
+        (d for d in (PACKAGE_WEB_DIST, DEFAULT_WEB_DIST) if (d / "index.html").is_file()), DEFAULT_WEB_DIST)
+    app.add_middleware(ContentSecurityPolicy, index=dist / "index.html")   # every response (anora.server.ledger_routes)
     if (dist / "index.html").is_file():
+        @app.get("/", response_class=HTMLResponse)
+        @app.get("/index.html", response_class=HTMLResponse)
+        def index_page(request: Request):
+            """The front end's page, with its ETag (a rebuilt page is a new one); it carries no secret."""
+            page = (dist / "index.html").read_text(encoding="utf-8")
+            return tagged_response(request, _tagged(page.encode("utf-8")), "text/html; charset=utf-8")
         app.mount("/", StaticFiles(directory=dist, html=True), name="web")
     else:
         @app.get("/", response_class=HTMLResponse)
@@ -981,9 +1067,15 @@ def serve(path, host: str = "127.0.0.1", port: int = DEFAULT_PORT, open_browser:
 
     if host not in ALLOWED_HOSTS:
         raise ValueError(f"the server binds 127.0.0.1 only; got host {host!r}")
-    app = create_app(Path(path), web_dist)
-    url = f"http://127.0.0.1:{port}/"
-    if open_browser:     # a second's delay, so uvicorn is listening before the browser asks
-        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    print(f"Anora: serving {Path(path)} at {url} (Ctrl+C stops it)", flush=True)
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    start_log(path)                 # the versions, then warnings and errors, in the log file (PLAN_1_0 A8)
+    session = launch.Session()      # the one-time link and its cookie (anora.server.token)
+    app = create_app(Path(path), web_dist, session=session)
+    sock = bind_port(port)          # bound and listening before the ready line (PLAN_1_0 A5)
+    got = sock.getsockname()[1]
+    url = session.link(f"http://127.0.0.1:{got}/")
+    moved = f"; port {port} is in use" if got != port else ""
+    print(f"Anora: serving {Path(path)} at {url} (a one-time link; Ctrl+C stops it){moved}", flush=True)
+    launch.offer_new_links(session, f"http://127.0.0.1:{got}/")
+    if open_browser:     # the socket is listening: the browser's request waits in its queue
+        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+    uvicorn.Server(uvicorn.Config(app, log_level="warning")).run(sockets=[sock])

@@ -56,6 +56,7 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.status()`, `.checks()`, `.levels`, `.units(level)`, `.datasets()` | what `anora status` and `anora data list` show | nothing |
 | `.add_table(path, level=, key=, by="name", parent_col=, columns=, name=, sheet=)` | `anora data add` for a table | recipes/, matches/, checks/, build/layers/ (no FAIL), build/sources/datasets/, sources.tsv |
 | `.confirm(key, source_key, unit_id, parent=None)`, `.reject(key, source_key, parent=None)` | `anora data confirm` / `reject`; re-imports once nothing is unresolved | matches/ (then as add_table) |
+| `.discard(key)`, `.retire(key)`, `.restore(key, folder=None)` | `anora data discard` / `retire` / `restore` (decision 5; `anora.ingest.remove`): an import no logged test (hidden ones included), planned test or other dataset holds moved to `build/discarded/<date>/<key>/`, else `InUse` naming what holds it; one that is held hidden from the pickers, kept; restore puts back the discard in `folder`, else un-retires, else puts the last discard back byte-identical (a file that cannot be moved: nothing is moved, `Refused`). The app: DELETE /api/datasets/{key}, POST .../retire, .../restore, GET /api/datasets/usage | build/discarded/, recipes/retired.tsv, sources.tsv, build/graph.json |
 | `.add_points(...)`, `.add_raster(...)`, `.add_polygons(...)` | `anora data add` for points, a raster, other polygons | as add_table, without matches/ |
 | `.add_crosswalk(path, id=, name_col=, level=, tolerance=, name=)` | `anora crosswalk add` | crosswalks/, build/sources/ |
 | `.add_bridged(path, crosswalk=, key=, by=, extensive=, intensive=, weights=)` | `anora data add --old-boundaries` | as add_table, flagged as modelled |
@@ -72,15 +73,15 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 | `.by_group(x, group, unit=)` | one variable summarised within each province or district (n, mean, sd, quartiles; Stata's tabstat, by()); refused for a blinded variable | nothing |
 | `.inequality(x, weight=, group=, unit=)` | how unequal one variable (0 or above) is across the units: Gini, Theil T, Theil L (mean log deviation, none with a 0) and CV with the Lorenz curve, each unit weighted by weight (say population) when given, and with a grouping both Theil indices split exactly within and between the groups (Stata's ineqdec0, R's ineq; a weight of 0 leaves the unit out); refused for a blinded variable or weight | nothing |
 | `.describe(keys, unit=)` | each variable's n, missing, mean, sd, min, quartiles and max (Stata's summarize), and how the gaps fall together: the units with every variable and the 10 commonest sets missing together (misstable patterns); refused for a blinded outcome | nothing |
-| `.rows(unit=, dataset=, sort=, desc=False, q="", offset=0, limit=100)` | a page of the joined table at a unit, as the Data sheet's Browse shows it: one row per unit (id, name, values), one column per variable there (or one dataset's), sorted by a column, `"name"` or `"id"` with missing values last, filtered by part of a name or id, at most 500 rows; a blinded column's values are None and sorting by it is refused | nothing |
+| `.rows(unit=, dataset=, sort=, desc=False, q="", offset=0, limit=100)` | a page of the joined table at a unit, as the Data sheet's Browse shows it: one row per unit (id, name, values), one column per variable there but a retired dataset's (or one dataset's), sorted by a column, `"name"` or `"id"` with missing values last, filtered by part of a name or id, at most 500 rows; a blinded column's values are None and sorting by it is refused | nothing |
 | `.power(x, controls=(), unit=, fe=, alpha=0.05, power=0.8)` | the smallest association each explanatory variable of a planned OLS test could detect, in SD per SD; reads no outcome; optimistic for neighbouring units | nothing |
 | `.correlations(keys, unit=, method="pearson" or "spearman")` | Pearson's r or Spearman's rho of every pair of 2 to 30 variables, with each pair's count; no p-value; refused for a blinded outcome | nothing |
 | `.correlogram(x, unit=, perms=, seed=)` | Moran's I of one variable in each distance band up to each Conley cutoff, with a permutation p, and each band's semivariance (gstat's variogram) beside the variance; shows how far the dependence reaches; refused for a blinded variable | nothing |
 | `.lisa(x, y=None, unit=, stat="moran", "gi", "g", "geary", "join", "match" or "losh", weights=, k=, perms=, seed=, alpha=, adjust=)` | local Moran's I clusters (conditional-permutation pseudo p), Getis-Ord Gi* hot spots (with the global General G; "g": Gi, the unit itself left out, as GeoDa's Local G; both as spdep's localG) local Geary c (Anselin 2019) local spatial heteroskedasticity (Ord and Getis 2012, as esda's LOSH with chi-square p), local neighbour match of one or two variables (Anselin and Li 2020; k nearest on the map against k nearest in value, GeoDa's probability and the exact tail p) or local join counts of a 0/1 variable (Anselin and Li 2019; exact hypergeometric p, the limit of esda's permutation p), adjusted across units (BH by default); with y the bivariate local Moran's I (x at a unit against y among its neighbours, as GeoDa and esda's Moran_Local_BV) or, with stat="geary", the multivariate local Geary c of the two (esda's Geary_Local_MV); with per= a population, a count's Empirical Bayes standardised rate (GeoDa's EB Moran); descriptive | nothing |
 | `.hide(id, hidden=True)` | hide a test or show it again (an appended event; still counted) | analyses/log.jsonl |
-| `.log()`, `.bh()`, `.flags(id)` (an id is "author-n", or a number in a log from before v2) | the log, Benjamini-Hochberg over it, a test's warnings | nothing |
+| `.log()`, `.bh()`, `.flags(id)` (an id is "author-n", "initials-n" once `anora config initials` is set, or a number in a log from before v2; a test a merge gave a fresh id carries its logged id as `aliasOf`) | the log, Benjamini-Hochberg over it, a test's warnings | nothing |
 | `.code(id, lang)`, `.run_local(id, lang)` | the generated Stata, R or Python; `anora run` | analyses/runs/ (run_local) |
-| `.curve(id, x=0, c=, u=, tf=, fe=)` | the specification curve | analyses/curves/ |
+| `.curve(id, x=0, c=, u=, tf=, fe=, show_p=False)` | the specification curve | analyses/curves/ |
 | `.every_unit(id)` | the test at every unit, each logged as a re-run | analyses/log.jsonl |
 | `.lm(id)` | LM tests for a spatial lag or error after an OLS test, Koley and Bera's LM tests for the neighbours' averages of its variables (WX, robust WX, robust lag given WX, the joint Spatial Durbin and SLX-error tests, as spreg's LMtests), and Moran's I of its residuals with the exact p (as spdep's lm.morantest.exact; up to 3,000 units) | nothing |
 | `.diagnostics(id)` | VIF, Breusch-Pagan (Koenker), Jarque-Bera and RESET of an OLS test, and the normal Q-Q points of its standardised residuals | nothing |
@@ -124,6 +125,9 @@ p.test("no sign", "welfare", "n_shrines", "0", model="poisson")
 
 Every per-test check above (`curve`, `every_unit`, `lm`, `diagnostics`, `predictions`, `compare` and the rest) is refused while the plan blinds a variable of the test, as the page's are; `compare` also when it blinds one of the other test's, and `iv` one of the instruments named.
 `layer`, `test`, `code` and `run_local` refuse a blinded variable too (a composite while anything is blinded), so a script and `anora run` are refused as the page is.
+Every per-test check from `lm` to `joint` (and so `anora check`) withholds its p-values (None, with `p_rule` saying why and holding them) when the test's fit has fewer than 10 residual degrees of freedom, n - k or G - 1 when clustered, as the page's do (decision 2); `curve` withholds a clustered specification's p when its G - 1 is below 10. `show_p=True` (`anora check --show-p`) shows them anyway; the saved curve keeps them withheld.
+
+The per-test checks from `lm` to `joint` are made from their declarations in `anora.analysis.registry`, one each, which also give each its route, its `anora check` name and its row in [CHECKS.md](CHECKS.md), the methods reference by question (PLAN_1_0 0.2).
 
 `test` with keywords fills in the page's blank form (OLS, HC1, contiguity weights, 2,000
 permutations, 999 for Moran's I, seed 20261030, the finest unit that is not hexagons). Each variable
@@ -143,11 +147,16 @@ is refused where a script is. A test it runs is `.test(..., via="ai:<provider>/<
 as `via`; each tool call it asks for is a line of analyses/ai.jsonl. It has no tool for `confirm`, `reject`, `hide` or
 `export`.
 
-Not in the API yet: re-running an exported log; plans, rounds, the review sheet and courses (use
-`anora plan`, `anora round`, `anora review`, `anora course`).
+A problem report to attach to an issue: `anora.report.build(path, page=None)` (`anora report`; the app's
+`POST /api/report`, Settings > About), plain text with no name of the project in it (docs/TROUBLESHOOTING.md).
+
+Not in the API yet: re-running an exported log; plans, rounds, the review sheet, courses, merging logs and the data
+bundle (use `anora plan`, `anora round`, `anora review`, `anora course`, `anora log merge-driver`, `anora bundle`).
+The course's routes (`anora.server.course_routes`, docs/TEACHING.md): GET and POST /api/course, POST /api/course/task,
+/api/course/pack, /api/course/grade, /api/course/debrief and /api/course/handin, GET /api/course/handin/{name}.zip.
 
 The code workbench is `anora.workbench` (docs/SPEC_WORKBENCH.md; the app's Code view, `/api/code`):
-`set_language(path, "stata" | "r" | "python")`; `files.tree`, `read`, `write(path, rel, text, base_sha256=None)`,
+`set_language(path, "stata" | "r" | "python")`; `files.tree`, `read`, `write(path, rel, text, base_sha256)` (the version read; None: no file),
 `create(path, rel, unit)`, `rename`, `delete` (only under code/); `run.run_file(path, rel)`, which runs a file on
 its level's table and returns what came back; `variables.keep(path, run, [{"name", "label", "replace"}])`;
 `conjecture.add_to_main(path, rel, write=False)`. `anora rebuild` re-runs the files whose variables were kept.

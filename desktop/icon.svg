@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+  <!-- Anora's mark (web/src/Mark.tsx, decision 12) on a light square, in the favicon's colours (web/index.html), for
+       the spike's bundles: Tauri needs an icon file; desktop/scripts/build.sh makes every size from this one -->
+  <rect width="100" height="100" rx="18" fill="#F4F1EA"/>
+  <g transform="translate(10 10) scale(0.8)">
+    <defs><clipPath id="o"><path d="M88.11 72.00 L50.00 94.00 L11.89 72.00 L11.89 28.00 L50.00 6.00 L88.11 28.00Z"/></clipPath></defs>
+    <path fill="#C8862A" d="M60.89 62.57 L44.56 65.71 L33.67 53.14 L39.11 37.43 L55.44 34.29 L66.33 46.86Z"/>
+    <g fill="none" stroke="#1B2430" stroke-linejoin="round" stroke-width="1.6" clip-path="url(#o)">
+      <path d="M88.11 72.00 L71.77 75.14 L60.89 62.57 L66.33 46.86 L82.66 43.71 L93.55 56.29Z"/>
+      <path d="M66.33 90.86 L50.00 94.00 L39.11 81.43 L44.56 65.71 L60.89 62.57 L71.77 75.14Z"/>
+      <path d="M39.11 81.43 L22.78 84.57 L11.89 72.00 L17.34 56.29 L33.67 53.14 L44.56 65.71Z"/>
+      <path d="M33.67 53.14 L17.34 56.29 L6.45 43.71 L11.89 28.00 L28.23 24.86 L39.11 37.43Z"/>
+      <path d="M55.44 34.29 L39.11 37.43 L28.23 24.86 L33.67 9.14 L50.00 6.00 L60.89 18.57Z"/>
+      <path d="M82.66 43.71 L66.33 46.86 L55.44 34.29 L60.89 18.57 L77.22 15.43 L88.11 28.00Z"/>
+      <path d="M60.89 62.57 L44.56 65.71 L33.67 53.14 L39.11 37.43 L55.44 34.29 L66.33 46.86Z"/>
+    </g>
+    <path fill="none" stroke="#1B2430" stroke-linejoin="round" stroke-width="3.5" d="M88.11 72.00 L50.00 94.00 L11.89 72.00 L11.89 28.00 L50.00 6.00 L88.11 28.00Z"/>
+  </g>
+</svg>

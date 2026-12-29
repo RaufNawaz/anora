@@ -88,7 +88,7 @@ def test_an_edited_script_fails_its_run(pkg):
 def test_an_edited_log_line_breaks_the_chain(pkg):
     log = pkg / "results" / "log.jsonl"
     lines = log.read_text(encoding="utf-8").split("\n")
-    lines[1] = lines[1].replace('"n":', '"n": ', 1)
+    lines[2] = lines[2].replace('"n":', '"n": ', 1)       # lines[1] is "opened-by"
     log.write_text("\n".join(lines), encoding="utf-8")
     vf.write_manifest(pkg)
     assert results(vf.verify(pkg, ()))["chain"] == "FAIL"

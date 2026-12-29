@@ -111,7 +111,8 @@ def test_the_code_routes_from_the_language_to_run_all(client):
     # Add to main (shown, then written), and run all.
     shown = c.post("/api/code/add-to-main", headers=W, json={"path": "code/gap.py", "write": False}).json()
     assert shown["before"] == "" and shown["sha256"] is None and not (root / shown["main"]).exists()
-    done = c.post("/api/code/add-to-main", headers=W, json={"path": "code/gap.py", "write": True}).json()
+    done = c.post("/api/code/add-to-main", headers=W, json={"path": "code/gap.py", "write": True,
+                                                            "base_sha256": shown["sha256"]}).json()
     assert (root / done["main"]).is_file()
     assert c.post("/api/code/add-to-main", headers=W, json={"path": "code/gap.py", "write": True,
                                                             "base_sha256": "0" * 64}).status_code == 409

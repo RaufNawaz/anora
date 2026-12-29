@@ -199,3 +199,125 @@ def test_recipe_round_trip_keeps_the_codebook_and_invents_nothing(project, tmp_p
     for rel in ("recipes/pop.toml", "matches/pop.tsv", "checks/pop.csv", "sources.tsv"):
         data = (project.folder / rel).read_bytes()
         assert b"\r" not in data and data.endswith(b"\n"), rel
+
+
+# --------------------------------------------------------------------------- parent mapping (decision 18)
+# The demo's districts and its nt_survey.csv: the file spells the provinces "West", "East", "Island" and
+# "North", the frame Westprovinz and Østprovins. One keystroke per parent value maps it for this file;
+# the rows it turns exact are listed before, recorded with it, and replayed on rebuild.
+
+DEMO = {"XX1a": "West Lower", "XX1c": "West Upper", "XX2b": "East Lower", "XX2d": "East Upper",
+        "XX2e": "Enclave", "XX2f": "Island"}
+SURVEY = [("West Lower", "West", 0.81), ("West Uppr", "West", 0.77), ("EAST LOWER", "East", 0.85),
+          ("East Upper", "East", 0.9), ("Island", "Island", 0.7), ("North Hills", "North", 0.6)]
+
+
+@pytest.fixture(scope="module")
+def demo_frame(tmp_path_factory):
+    bs = boundary_set("equator")
+    l1, l2 = bs.levels[1].units, bs.levels[2].units
+    l1["name"] = [PROVINCES[u] for u in l1["unit_id"]]
+    l2["name"] = [DEMO[u] for u in l2["unit_id"]]
+    l2["name_alt"] = pd.Series([None] * len(l2), dtype=object)
+    return write_frame(build_frame(bs, h3_res=TEST_RES), tmp_path_factory.mktemp("demo_frame"))
+
+
+@pytest.fixture
+def demo(demo_frame, project, tmp_path, monkeypatch):
+    monkeypatch.setattr(rc, "author", lambda folder: "rauf")
+    shutil.rmtree(project.frame_dir)
+    shutil.copytree(demo_frame, project.frame_dir)
+    path = csv(tmp_path / "nt_survey.csv", SURVEY, header="District Name,province,school_enrol")
+    res = rc.add_dataset(project, path, key="nt", level=2, key_column="District Name", by="name",
+                         parent_column="province")
+    return project, res
+
+
+def test_without_a_mapping_the_parent_spelt_differently_leaves_every_key_to_decide(demo):
+    _, res = demo
+    assert [x["how"] for x in res.rows] == ["unmatched"] * 6
+    assert "not under 'West'" in res.rows[0]["note"] and res.rows[0]["suggestions"][0]["ratio"] == 1.0
+
+
+def test_proposals_list_every_row_a_mapping_turns_exact_before_it_is_made(demo):
+    project, _ = demo
+    got = {x["source_parent"]: x for x in rc.parent_proposals(project, "nt")}
+    assert sorted(got) == ["East", "Island", "North", "West"]
+    assert got["West"]["choices"] == [{"unit_id": "XX1", "name": "Westprovinz", "turns_exact": ["West Lower"]}]
+    assert got["East"]["choices"] == [{"unit_id": "XX2", "name": "Østprovins",
+                                       "turns_exact": ["EAST LOWER", "East Upper"]}]
+    assert got["Island"]["choices"][0]["turns_exact"] == ["Island"]
+    assert got["North"]["choices"] == []          # no province in the frame to map it to
+    assert got["West"]["rows"] == ["West Lower", "West Uppr"] and got["West"]["mapped"] == ""
+    assert not rc.parents_path(project, "nt").exists()     # listing records nothing
+
+
+def test_three_mappings_make_four_exact_fuzzy_still_asks_and_north_stays(demo):
+    project, _ = demo
+    turned = []
+    for parent, unit in (("West", "XX1"), ("East", "XX2"), ("Island", "XX2")):
+        verdict, rows, _ = rc.map_parent(project, "nt", parent, unit)
+        assert verdict["by"] == "rauf" and verdict["rows"] == sorted(x["source_key"] for x in rows)
+        turned += [x["source_key"] for x in rows]
+    assert sorted(turned) == ["EAST LOWER", "East Upper", "Island", "West Lower"]
+    saved = rc.read_matches(project, "nt")
+    assert saved[("East Upper", "East")]["how"] == "exact_name" and saved[("East Upper", "East")]["unit_id"] == "XX2d"
+    assert saved[("Island", "Island")]["by"] == "rauf"
+    assert saved[("West Uppr", "West")]["how"] == "unmatched"           # fuzzy: still its own keystroke
+    assert saved[("North Hills", "North")]["how"] == "unmatched"
+    left = {x["source_parent"]: x for x in rc.parent_proposals(project, "nt")}
+    assert sorted(left) == ["North", "West"] and left["West"]["mapped"] == "XX1"
+    assert left["West"]["choices"] == []                       # West Uppr is not exact even under Westprovinz
+    with pytest.raises(rc.IngestError, match="turns no key exact"):
+        rc.map_parent(project, "nt", "North", "XX1")
+
+
+def test_a_mapping_is_saved_with_the_verdicts_and_replayed_on_rebuild(demo):
+    project, _ = demo
+    for parent, unit in (("West", "XX1"), ("East", "XX2"), ("Island", "XX2")):
+        rc.map_parent(project, "nt", parent, unit)
+    maps = rc.read_parent_maps(project, "nt")
+    assert [(v["source_parent"], v["unit_id"], v["rows"]) for v in maps] == [
+        ("East", "XX2", ["EAST LOWER", "East Upper"]), ("Island", "XX2", ["Island"]), ("West", "XX1", ["West Lower"])]
+    assert rc.parents_path(project, "nt").parent == project.matches_dir
+    rc.set_verdict(project, "nt", "West Uppr", "XX1c")
+    rc.set_verdict(project, "nt", "North Hills", None)
+    res = rc.replay(project, "nt")
+    assert not res.failed, [c for c in res.checks if c["result"] == "FAIL"]
+    layer = pd.read_parquet(res.layer)
+    assert sorted(layer["unit_id"]) == ["XX1a", "XX1c", "XX2b", "XX2d", "XX2f"]
+    exact = {c["check"]: c["measured"] for c in res.checks}["matched_exact"]
+    assert "4 by name under a parent mapped by a person" in exact
+    # Without the mapping file a rebuild places nothing a person did not decide.
+    rc.parents_path(project, "nt").unlink()
+    assert rc.replay(project, "nt").failed
+
+
+def test_a_mapping_decides_only_the_rows_it_listed(demo, tmp_path):
+    project, _ = demo
+    rc.map_parent(project, "nt", "West", "XX1")
+    # A new version of the file brings another district under "West": the mapping does not decide it.
+    path = csv(tmp_path / "nt_survey.csv", [*SURVEY, ("West Upper", "West", 0.5)],
+               header="District Name,province,school_enrol")
+    res = rc.add_dataset(project, path, key="nt", level=2, key_column="District Name", by="name",
+                         parent_column="province")
+    how = {x["source_key"]: x["how"] for x in res.rows}
+    assert how["West Lower"] == "exact_name" and how["West Upper"] == "unmatched"
+    (west,) = [x for x in rc.parent_proposals(project, "nt") if x["source_parent"] == "West"]
+    assert west["choices"] == [{"unit_id": "XX1", "name": "Westprovinz", "turns_exact": ["West Upper"]}]
+    with pytest.raises(rc.IngestError, match="mapped to Westprovinz"):
+        rc.map_parent(project, "nt", "West", "XX2")
+
+
+def test_a_mapping_can_be_undone_and_a_known_parent_is_never_mapped(demo):
+    project, _ = demo
+    rc.map_parent(project, "nt", "East", "XX2")
+    rows = rc.unmap_parent(project, "nt", "East")
+    assert sorted(x["source_key"] for x in rows) == ["EAST LOWER", "East Upper"]
+    saved = rc.read_matches(project, "nt")
+    assert saved[("EAST LOWER", "East")]["how"] == "unmatched" and saved[("EAST LOWER", "East")]["by"] == ""
+    assert rc.read_parent_maps(project, "nt") == []
+    with pytest.raises(rc.IngestError, match="no unit 'XX9' at level 1"):
+        rc.map_parent(project, "nt", "East", "XX9")
+    with pytest.raises(rc.IngestError, match="already a province"):
+        rc.map_parent(project, "nt", "Westprovinz", "XX2")

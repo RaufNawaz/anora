@@ -1,15 +1,23 @@
 // The Settings section (docs/SPEC_SETTINGS.md), at the foot of the rail under AI: how the app looks, the
-// layout, the person's own CSS with the names to write it against, and resets and a file to carry it
-// all to another computer. The settings are the browser's (settingsStore.ts), never the project's; every
+// layout, the person's own CSS with the names to write it against (shut under "Advanced: your CSS" until asked,
+// PLAN_1_0 0.4), and resets and a file to carry it
+// all to another computer. The settings are the person's, in the settings folder (settingsStore.ts), never the project's; every
 // control changes the page at once. In safe mode (?safe) the controls still save, and nothing but the
 // theme is applied, so a CSS rule that hid the way back can be undone here.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import {
-  APPEARANCE, CHOICES, DEFAULTS, LAYOUT, contrast, exportText, loadsFromAnotherSite, parseImport, safe, setSettings, shown, useSettings,
+  APPEARANCE, CHOICES, DEFAULTS, LAYOUT, MAX_CSS, contrast, cssTooLong, exportText, forgetSettings, loadsFromAnotherSite, parseImport, safe, setSettings,
+  shown, useSettings,
   type ChoiceKey, type Settings, type Theme,
 } from "./settingsStore";
 import { plural } from "./format";
+import { api, type User } from "./api";
+import { InitialsField } from "./Initials";
+import { NetworkGroup } from "./Network";
+import { NoticesAbout } from "./Notices";
+import { AboutGroup } from "./Report";
+import { UpdatesAbout } from "./Updates";
 import "./settings.css";
 
 /** The CSS box: Monaco, loaded with the Code view's module the first time this section opens. */
@@ -27,6 +35,7 @@ const MONACO = /^--(vscode|monaco)-/;
 
 const LABEL: Record<ChoiceKey, string> = {
   theme: "Theme", text: "Text size", density: "Density", corners: "Corners", font: "Font", motion: "Motion", panels: "Panels", rail: "Rail",
+  basemapSource: "Drawn from", hexagons: "Hexagons",
 };
 
 /** A name to write CSS against: a token with its present value, or a documented class with its words. */
@@ -76,16 +85,21 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
   const [query, setQuery] = useState("");
   const [ask, setAsk] = useState<{ text: string; button: string; run: () => void } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [cssLong, setCssLong] = useState<string | null>(null);      // CSS typed over what the settings file keeps
   /** A new CSS box (with the saved CSS) after a reset or an import: the box's text is its own while typed in. */
   const [boxKey, setBoxKey] = useState(0);
   const insert = useRef<((text: string) => void) | null>(null);
   const timer = useRef(0);
   const file = useRef<HTMLInputElement>(null);
+  const [user, setUser] = useState<User | null | undefined>(undefined);     // null: a server without /api/user
+  /** "Advanced: your CSS" open: the CSS box and the names to write it against (the tokens), shut until asked. */
+  const [advanced, setAdvanced] = useState(false);
 
   // After the page has taken a change (App applies a theme in its own layout effect, after this one's would run).
   useEffect(() => setLive(readLive()), [s, props.theme]);
   useEffect(() => {
     documentedNames().then(setClasses).catch(() => setClasses([]));
+    api.user().then(setUser, () => setUser(null));
   }, []);
 
   const t = props.theme;
@@ -97,12 +111,14 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
   /** The CSS as typed applies after a short pause. */
   function typed(css: string) {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setSettings({ css }), PAUSE_MS);
+    setCssLong(css.length > MAX_CSS ? cssTooLong(css) : null);
+    if (css.length <= MAX_CSS) timer.current = window.setTimeout(() => setSettings({ css }), PAUSE_MS);
   }
 
   /** Put some settings back as `patch` says, with a new CSS box and the words said. */
   function replace(patch: Partial<Settings>, said: string) {
     window.clearTimeout(timer.current);       // a pending edit would bring the old CSS back
+    setCssLong(null);
     setSettings(patch);
     setBoxKey((k) => k + 1);
     setAsk(null);
@@ -137,7 +153,7 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
   const safeAddress = `${window.location.origin}${window.location.pathname}?safe`;
   return (
     <Sheet className="settings-sheet" labelledBy="settings-title" size={props.size}
-      head={<SheetHead kicker="Yours, in this browser only" title="Settings" titleId="settings-title" size={props.size}
+      head={<SheetHead kicker="Yours, on this computer only" title="Settings" titleId="settings-title" size={props.size}
         closeLabel="Close the settings" onClose={props.onClose} what="settings" />}>
       {safe && (
         <p className="settings-ask">Safe mode: changes here are saved, but only a theme picked here applies until Anora is
@@ -171,17 +187,43 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
         <Choice k="rail" s={s} />
       </section>
 
+      <section className="settings-group" aria-labelledby="settings-ids">
+        <h3 id="settings-ids">Test ids</h3>
+        <p className="note">Kept on this computer, not in this browser: user.json in Anora's settings folder, outside every project.</p>
+        {user === undefined ? <Skeleton rows={1} /> : user === null ? <p className="note">This server does not keep initials.</p>
+          : <InitialsField key={user.initials ?? ""} user={user} onDone={setUser} announce={props.announce} />}
+      </section>
+
+      <section className="settings-group" aria-labelledby="settings-basemap">
+        <h3 id="settings-basemap">Basemap</h3>
+        <Choice k="basemapSource" s={s} />
+        <p className="note">Natural Earth's land, lakes and ice come with Anora, so drawing them asks no other computer.
+          OpenFreeMap adds place names and finer coasts from tiles.openfreemap.org: tile requests show the area on screen
+          to the tile host. Choosing it reloads the page once, so the page's security policy lets it reach that host. If it cannot be reached, the map keeps the basemap inside Anora and says so under the map. None
+          draws a faint graticule and the coast, with "Basemap: none" under the map.</p>
+        <Choice k="hexagons" s={s} />
+        <p className="note">Where the browser draws the map in software, without the graphics card, the hexagons take seconds a
+          frame: they start off and the units are drawn as outlines. Always on keeps them, slow as they are.</p>
+      </section>
+
+      <NetworkGroup />
+
       <section className="settings-group" aria-labelledby="settings-css-title">
-        <h3 id="settings-css-title">Your CSS</h3>
+        <h3 id="settings-css-title"><button type="button" className="settings-disclose" aria-expanded={advanced}
+          aria-controls="settings-css-body" onClick={() => setAdvanced((a) => !a)}>Advanced: your CSS</button></h3>
+        <p className="note">{lines ? `Your CSS: ${plural(lines, "line")}, applied over the app's own. ` : ""}Exports ignore
+          it: a figure is drawn in the app's own colours.</p>
+        {loadsFromAnotherSite(s.css) && (
+          <p className="settings-warn" role="status">This CSS loads something from another site (a url( or an @import): that
+            site will learn each time Anora is opened.</p>
+        )}
+        <div id="settings-css-body" hidden={!advanced}>{advanced && <>
         <p className="note">Rules apply as you type, after a short pause, over the app's own. If a rule hides something you
           need, open <code>{safeAddress}</code>: there neither your settings nor your CSS apply, and this section still works.</p>
         <Suspense fallback={<Skeleton rows={4} />}>
           <CssEditor key={boxKey} initial={s.css} label="Your CSS" onChange={typed} insert={insert} />
         </Suspense>
-        {loadsFromAnotherSite(s.css) && (
-          <p className="settings-warn" role="status">This CSS loads something from another site (a url( or an @import): that
-            site will learn each time Anora is opened.</p>
-        )}
+        {cssLong && <p className="settings-warn" role="status">{cssLong}</p>}
         <div className="settings-names">
           <label className="visually-hidden" htmlFor="settings-find">Find a token or a class name</label>
           <input id="settings-find" type="search" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false}
@@ -196,6 +238,7 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
             ))}
           </ul>
         </div>
+        </>}</div>
       </section>
 
       <section className="settings-group" aria-labelledby="settings-files">
@@ -210,7 +253,7 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
             button: "Reset layout", run: () => replace(pick(LAYOUT), "Layout reset to the app's own."),
           })}>Reset layout</button>
           <button type="button" className="btn" disabled={!s.css} onClick={() => setAsk({
-            text: `This deletes your CSS (${plural(lines, "line")}) from this browser. Export first to keep a copy.`,
+            text: `This deletes your CSS (${plural(lines, "line")}) from your settings. Export first to keep a copy.`,
             button: "Clear your CSS", run: () => replace({ css: "" }, "Your CSS is cleared."),
           })}>Clear your CSS</button>
           <button type="button" className="btn" onClick={exportFile}>Export</button>
@@ -233,7 +276,57 @@ export function SettingsSheet(props: { size?: SheetSize; onClose: () => void; an
         {importError && <p className="settings-warn" role="alert">{importError}</p>}
         <p className="note">Export makes one file of every setting and your CSS, to import on another computer.</p>
       </section>
+
+      <AboutGroup theme={props.theme} announce={props.announce}><UpdatesAbout announce={props.announce} /><NoticesAbout announce={props.announce} /><RemoveSettings announce={props.announce} /></AboutGroup>
     </Sheet>
+  );
+}
+
+/** "Remove Anora's settings" (PLAN_1_0 0.5, State and uninstall; src/anora/userstate.py): what Anora keeps outside every
+ * project, and the AI key in the keychain, after a confirm; never a project. The Windows uninstaller offers the same. */
+function RemoveSettings(props: { announce: (text: string) => void }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+
+  async function run() {
+    setBusy(true);
+    try {
+      const got = await api.removeSettings();
+      forgetSettings();
+      const text = `Anora's settings are removed: ${plural(got.removed.length, "file")} from ${got.folder}`
+        + `${got.key ? ", and the AI key from the keychain" : ""}. Your projects are as they were.`;
+      setSaid(text);
+      props.announce(text);
+    } catch (e) {
+      setSaid(`Nothing was removed: ${(e as Error).message}.`);
+    } finally {
+      setBusy(false);
+      setAsking(false);
+    }
+  }
+
+  return (
+    <>
+      <p className="note">Remove Anora&apos;s settings takes away what Anora keeps outside your projects: these settings,
+        the AI&apos;s connection, its key in the keychain and its grants, your initials, the recent projects, the network
+        opt-ins, Anora&apos;s log and the network ledger. It never touches a project folder.</p>
+      <div className="settings-buttons">
+        <button type="button" className="btn" disabled={busy} onClick={() => { setSaid(null); setAsking(true); }}>
+          Remove Anora&apos;s settings</button>
+      </div>
+      {asking && (
+        <div className="settings-ask" role="alert">
+          <p>This removes Anora&apos;s settings, its log and the network ledger from this computer, and the AI key from
+            the keychain; Anora asks for your initials again before your next test. Your projects stay as they are.</p>
+          <div className="settings-buttons">
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run()}>Remove them</button>
+            <button type="button" className="btn" onClick={() => setAsking(false)}>Keep them</button>
+          </div>
+        </div>
+      )}
+      {said && <p className="note" role="status">{said}</p>}
+    </>
   );
 }
 

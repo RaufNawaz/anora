@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use Anora in your research, please cite it as below, with the version your methods paragraph names."
+title: Anora
+type: software
+abstract: >-
+  A local-first tool for areal (spatial) data analysis: frames built from administrative boundaries, datasets matched
+  to them, hypotheses stated and logged in a hash-chained analysis log before each run, and the tables, methods
+  paragraph and replication package written from that log.
+authors:
+  - given-names: Rauf
+    family-names: Nawaz
+version: "0.1.0-dev"
+repository-code: "https://github.com/RaufNawaz/anora"
+keywords:
+  - spatial analysis
+  - reproducibility
+  - administrative boundaries
+  - pre-registration

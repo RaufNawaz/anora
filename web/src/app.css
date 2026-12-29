@@ -1,14 +1,24 @@
 /* Layout and components. Colours, type, shape and motion come from tokens.css only.
 
    Class names kept stable for a reader's own CSS (the rail's and the panel's are in rail.css):
-     .app                the page; .top its header, .toolbar the row of levels and map tools under it
+     .app                the page; .top its header, one 44 px line (decision 12): the rail's head (.rail-head, rail.css)
+                         with the title and facts (.ident, .meta), then .toolbar (the levels, find, the data on the map),
+                         then .actions (.following, what the map follows, with its pin; the checks chip, .map-tools,
+                         the palette). Renamed: .toolbar was the row under the
+                         header and holds the levels, find and data picker inside it now; .map-tools moved into .actions;
+                         the theme button (.actions .icon-btn) is gone (the theme is in Settings and the palette)
      .stage              the map's column; .status-line its pills
      .dock               where a sheet sits: .dock-left, .dock-right, and on a phone .dock-peek, .dock-half, .dock-full
      .sheet              a sheet (a section's, the checks', a unit's card); .sheet-top its head's row,
                          .sheet-head, .sheet-title (.kicker over its h2), .sheet-buttons, .sheet-body
      .btn                a button; .btn-primary the one to press, .btn-small; .icon-btn a button with an icon only
      .chip               the frame checks' chip in the header
-     .link               a button that reads as a link; .note a quiet sentence; .muted quieter words */
+     .link               a button that reads as a link; .note a quiet sentence; .muted quieter words
+     .mark               the seven-cell mark (Mark.tsx): .mark-cell its outlines, .mark-seal its ochre centre
+     .seal               something recorded, sealed: ochre ground, ink words (a logged test's id, the sealed plan);
+                         .seal-soft recorded, in ochre words (a recorded time, a pinned SHA-256, a confirmed match,
+                         who confirmed a mapping).
+                         Ochre means recorded, and never goes on the map */
 
 *, *::before, *::after { box-sizing: border-box; }
 
@@ -84,37 +94,36 @@ button, input, select, textarea { font: inherit; color: inherit; }
   overflow: hidden;
 }
 
-/* The top bar: the frame's name and facts, the actions; under it the toolbar (the levels, find,
-   the data on the map). One solid bar, so the map below is whole: every pixel of it answers the
-   pointer, edge to edge. */
+/* The top bar, one 44 px line (decision 12): the rail's head (the mark over the rail, the study's
+   title and facts), the levels, find, the data on the map, the checks chip, copy link, figure and
+   the palette. One solid bar, so the map below is whole: every pixel of it answers the pointer,
+   edge to edge; a hairline parts it from the map. */
 .top {
   position: relative;
   z-index: 7;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--gap);
+  gap: 10px;
   min-height: var(--header-h);
-  padding: 10px 20px 8px;
+  padding: 0 12px 0 0;
   background: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
 
-.ident { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 18px; }
+/* The title over the facts, cut at the width the line leaves them. */
+.ident { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 
-.title-row { display: flex; align-items: center; gap: 9px; min-width: 0; align-self: center; }
-/* The mark: Anora's hexagon, in ink. */
-.title-row::before {
-  content: "";
-  flex: none;
-  width: 16px;
-  height: 18px;
-  background: var(--text);
-  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-}
+.title-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
+/* The mark (Mark.tsx): a hexagon divided as H3 divides a cell, ink outlines, the centre the seal. */
+.mark { flex: none; width: 24px; height: 24px; }
+.mark-cell { fill: none; stroke: var(--text); stroke-linejoin: round; }
+.mark-seal { fill: var(--seal); }
 .ident h1 {
-  font-size: var(--fs-lg);
-  font-weight: 650;
-  letter-spacing: -0.012em;
+  font-family: var(--font-serif);
+  font-size: calc(var(--fs-lg) * 1.0667); /* 16: the serif reads smaller than Geist; the facts go under it */
+  font-weight: 600;
+  font-variation-settings: "opsz" 40;
+  letter-spacing: -0.005em;
   line-height: 1.25;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -133,30 +142,56 @@ button, input, select, textarea { font: inherit; color: inherit; }
   white-space: nowrap;
 }
 
-/* The facts, quiet, spaced apart (no separators). */
+/* The facts, quiet, spaced apart (no separators), on one line under the title. */
 .meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
+  overflow: hidden;
   font-size: var(--fs-xs);
+  line-height: 1.3;
   color: var(--text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.meta > span { white-space: nowrap; }
+.meta > span + span { margin-left: 12px; }
 
-.actions { display: flex; align-items: center; gap: 8px; flex: none; }
+/* The checks chip, the map's tools and the palette, at the end of the line; the chip's words give way first. */
+.actions { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }
+.actions .chip { min-width: 0; }
+.actions .chip > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+/* "Following: <test> / <variable>" (Follow.tsx), its residuals toggle and its pin: its words, at most 22 em, end in an
+   ellipsis there (all of them in its tooltip), and below 1800 px are the crosshair's tooltip (below). */
+.actions:has(.following) { flex: 0 50 auto; min-width: min-content; }
+.actions:has(.following) > :not(.following) { flex: none; }
+.following { display: flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; }
+.following > button { flex: none; }
+.following-text { flex: 0 1 auto; max-width: 22em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-sm); }
+.following-head { color: var(--text-muted); }
+.following-icon { display: none; flex: none; color: var(--text-muted); }
+.following-resid { display: inline-flex; align-items: center; gap: 6px; }
+/* Below 1800 px (and above a phone) the words are the crosshair's tooltip and a screen reader's, and the residuals
+   toggle keeps its icon (as the map's tools below 1600 px), so the levels keep their room. */
+@media (min-width: 720px) and (max-width: 1799px) {
+  .following-icon { display: block; }
+  .following-text, .following-resid-text { position: absolute; width: 1px; min-width: 0; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .following-resid { width: var(--control-h); padding: 0; justify-content: center; }
+}
+/* Below 1024 px the pin alone (the words in its tooltip; the result's own Residual map stays), so the levels keep room. */
+@media (min-width: 720px) and (max-width: 1023px) {
+  .following-icon, .following-resid { display: none; }
+}
+.following-resid[aria-pressed="true"], .following-pin[aria-pressed="true"] { background: var(--accent-soft); }
 
+/* The levels, find and the data on the map: inside the line (their widths after .find's rules). */
 .toolbar {
-  position: relative;
-  z-index: 7;
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
+  min-width: 0;
   align-items: center;
-  gap: 8px 10px;
-  padding: 2px 20px 10px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  /* The bar stands over the map: a soft shadow falls on it. */
-  box-shadow: 0 6px 16px -10px rgb(16 24 40 / 0.25);
+  gap: 8px;
+}
+/* Below 1600 px the map's tools keep their icons (their words stay for a screen reader and in their tooltips). */
+@media (max-width: 1599px) {
+  .map-tool { width: var(--control-h); padding: 0; }
+  .map-tool-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 .stage {
@@ -220,8 +255,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   height: var(--pill-h, 0);
   transform: translate(var(--pill-x, 0), var(--pill-y, 0));
   border-radius: var(--radius-sm);
-  background: var(--accent);
-  box-shadow: 0 1px 2px rgb(16 24 40 / 0.18), 0 2px 6px -1px color-mix(in srgb, var(--accent) 40%, transparent);
+  background: var(--pill);
   pointer-events: none;
 }
 .levels[data-slide]::before {
@@ -252,10 +286,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .level-btn .n { font-size: var(--fs-xs); font-weight: 450; color: var(--text-muted); transition: color var(--dur-2) var(--ease-out); }
 .level-btn:hover { color: var(--text); background: var(--surface-hover); }
 .level-btn:active { transform: translateY(1px); }
-.level-btn[aria-pressed="true"], .level-btn[aria-pressed="true"]:hover { color: var(--accent-text); background: transparent; transition-delay: 90ms; }
-.level-btn[aria-pressed="true"] .n { color: var(--accent-text); }
-.levels:not([data-pill]) .level-btn[aria-pressed="true"] { background: var(--accent); }
+.level-btn[aria-pressed="true"], .level-btn[aria-pressed="true"]:hover { color: var(--pill-text); background: transparent; transition-delay: 90ms; }
+.level-btn[aria-pressed="true"] .n { color: var(--pill-text); }
+.levels:not([data-pill]) .level-btn[aria-pressed="true"] { background: var(--pill); }
 .level-btn:focus-visible { outline-offset: 1px; z-index: 2; }
+/* Levels scrolled past an edge: that edge fades (App.tsx sets data-more-start and data-more-end). */
+.levels[data-more-start] { mask-image: linear-gradient(to right, rgb(0 0 0 / 0.2), #000 28px); }
+.levels[data-more-end] { mask-image: linear-gradient(to left, rgb(0 0 0 / 0.2), #000 28px); }
+.levels[data-more-start][data-more-end] { mask-image: linear-gradient(to right, rgb(0 0 0 / 0.2), #000 28px, #000 calc(100% - 28px), rgb(0 0 0 / 0.2)); }
 
 .find { position: relative; display: flex; align-items: center; min-width: 0; flex: 0 1 260px; }
 .find::before {
@@ -357,6 +395,50 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .find-match:hover { background: var(--surface-hover); }
 .find-matches .note { margin: 4px 8px; }
+
+/* The one line's widths: the chip, the find box's words and the data picker's choice stay whole; the levels give
+   way last, scrolling sideways inside themselves (as on a phone), never the page. */
+@media (min-width: 720px) {
+  .toolbar { flex: 1 1 auto; }
+  .levels {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .level-btn { flex: none; }
+  /* A long level-0 name ends in an ellipsis before the levels have to scroll (the full name is its title). */
+  .level-btn[title] .level-name { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
+  /* (Shrink weighted far above the levels' 1: the title and facts, then the find box, narrow to their least widths
+     before the levels scroll.) */
+  .top .rail-head { flex-shrink: 10000; }
+  .find { flex: 0 100 220px; min-width: 180px; }
+  /* The picker as wide as the choice it shows (where field-sizing is had; else its widest, up to 260 px). */
+  .toolbar .data-pick { flex: none; }
+  .toolbar .data-pick select { field-sizing: content; }
+  .actions { flex: none; }
+}
+/* Below 1280 px the find box is its magnifier until it is focused or holds words (its label stays for a screen
+   reader), the palette's button keeps its icon (Ctrl+K and ⌘K still open it), the name in the chip ends in an
+   ellipsis past 6 em while its verdict stays whole (all of it in its tooltip and the panel's kicker), and the gaps,
+   the title and the facts take less room, so that at 1024 px Testland's levels stay whole beside them. */
+@media (min-width: 720px) and (max-width: 1279px) {
+  .top { gap: 8px; }
+  .toolbar, .top .actions { gap: 6px; }
+  .top .rail-head { min-width: calc(var(--rail-w) + 80px); }
+  .find { flex: none; width: calc(var(--control-h) + 6px); min-width: 0; }
+  .find:focus-within, .find:has(input:not(:placeholder-shown)) { width: 220px; }
+  .find:not(:focus-within) input::placeholder { color: transparent; }
+  .find input { padding-right: 4px; }
+  .find-note { width: max-content; }
+  .top .find-key { display: none; }
+  .chip-text { display: flex; min-width: 0; }
+  .chip-name { min-width: 2ch; max-width: 6em; overflow: hidden; text-overflow: ellipsis; }
+  .chip-verdict { flex: none; }
+  .palette-open kbd { display: none; }
+}
 
 .link {
   padding: 0;
@@ -484,6 +566,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .pill-error { border-color: var(--fail-bg); pointer-events: auto; }
 .pill-error .btn { margin-left: 8px; }
+/* Software WebGL (PLAN_1_0 0.3): the line saying why the hexagons are off; only its buttons take the pointer. */
+.software-line .btn, .software-line .icon-btn { margin-left: 8px; pointer-events: auto; vertical-align: middle; }
+/* One line where the map is wide enough: the status line, at left 50%, would otherwise wrap at half the map's width. */
+.status-line:has(.software-line) { width: max-content; }
+/* The updater's question and its note of a newer version (PLAN_1_0 P6, Updates.tsx): only their controls take the pointer. */
+.updates-line .btn, .updates-line .icon-btn, .updates-line .link { margin-left: 8px; pointer-events: auto; vertical-align: middle; }
+.status-line:has(.updates-line) { width: max-content; }
+/* The phone's bar has no Data, so no Browse. */
+@media (max-width: 719px) { .software-line .software-browse { display: none; } }
 
 /* --- sheets: panels floating over the map ------------------------------------------------------ */
 
@@ -562,13 +653,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .sheet-body > :last-child { margin-bottom: 0; }
 .sheet h2 {
   margin-top: 2px;
+  font-family: var(--font-serif);
   font-size: var(--fs-xl);
-  font-weight: 650;
+  font-weight: 500;
+  font-variation-settings: "opsz" 32;
   line-height: 1.2;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
-.sheet h2:focus { outline: none; }
+.sheet h2:focus:not(:focus-visible) { outline: none; }
 .sheet h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 .alt { margin-top: 6px; color: var(--text-muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .alt-label { color: var(--text-muted); }
@@ -684,9 +777,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .unit-list li { break-inside: avoid; padding: 2px 0; }
 .unit-list .link { font-weight: 400; }
 
-/* About this frame: the header's facts, at the top of the checks panel where the header hides
-   them (a phone, a short touch screen: below). */
-.about-frame { display: none; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+/* About this frame: the header's facts in full, at the top of the checks panel (the rail's head
+   cuts them at its width, and a phone or a short touch screen hides them: below). */
+.about-frame { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .about-frame h3 { display: block; margin-bottom: 4px; }
 .about-frame li { color: var(--text-muted); font-size: var(--fs-sm); }
 
@@ -697,6 +790,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .study-area .facts { margin-bottom: 0; }
 .sources .facts + .facts { margin-top: 10px; }
 code, .sources code { font-family: var(--font-mono); font-size: var(--fs-xs); word-break: break-all; }
+/* Ochre means recorded: a seal is ink on ochre; recorded words are ochre on its faint ground. Ids and hashes in the mono.
+   (.tag.seal outranks conjecture.css's .tag, whichever loads last.) */
+.seal, .tag.seal { background: var(--seal); color: var(--seal-ink); }
+.seal-soft, .tag.seal-soft { background: var(--seal-bg); color: var(--seal-text); }
+.tag.seal, .tag.seal-soft { font-family: var(--font-mono); font-weight: 450; }
+code.seal-soft { padding: 0 4px; border-radius: var(--radius-sm); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .plain-list { list-style: none; margin: 0; padding: 0; }
 .muted { color: var(--text-muted); }
 
@@ -920,28 +1019,33 @@ ul.measured li + li { margin-top: 2px; }
 }
 
 @media (max-width: 719px) {
-  /* Title and actions on one row; the meta line's facts are in the checks panel instead. */
+  /* The line in rows: the rail's head and the chip; the levels; find; the data on the map and the
+     map's tools. The meta line's facts are in the checks panel instead. */
   .top {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, auto);
-    grid-template-areas: "title actions";
+    grid-template-areas: "head chip" "levels levels" "find find" "pick tools";
     align-items: center;
-    padding: 8px 12px 8px;
+    gap: 8px;
+    padding: 6px 12px 10px;
   }
-  .top .ident { display: contents; }
+  .toolbar, .top .actions { display: contents; }
+  .top .levels { grid-area: levels; }
+  .top .find { grid-area: find; }
+  .top .data-pick { grid-area: pick; }
+  .top .chip { grid-area: chip; justify-self: end; }
+  .top .map-tools { grid-area: tools; }
+  .top .following { grid-column: 1 / -1; }
+  .top .following .icon-btn { width: var(--control-h); height: var(--control-h); }
   .ident h1 { font-size: 1rem; }
   /* The chip gives way to the title: past 60 % of the row its text ends in an ellipsis (the full
      text is its title attribute, and the panel's kicker). */
-  .actions { min-width: 0; max-width: 60vw; gap: 6px; }
-  .chip { min-width: 0; max-width: 100%; }
+  .chip { min-width: 0; max-width: 60vw; }
   .chip > span:last-child { overflow: hidden; text-overflow: ellipsis; }
   .chip-text { display: flex; min-width: 0; }
   .chip-name { min-width: 2ch; overflow: hidden; text-overflow: ellipsis; }
   .chip-verdict { flex: none; }
-  .title-row { grid-area: title; }
-  .meta { grid-column: 1 / -1; }
-  .actions { grid-area: actions; }
-  .toolbar { padding: 0 12px 10px; }
+  .rail-head { grid-area: head; }
   /* Levels in one row, the count under the name. A long name wraps (balanced) inside a tab that
      takes its share of the row; no tab is narrower than its longest word. If the row still
      cannot fit, it scrolls sideways inside itself, never the page. */
@@ -1028,7 +1132,6 @@ ul.measured li + li { margin-top: 2px; }
    window snapped to half a 150 % screen) keeps them in the header. */
 @media (max-width: 519px), (max-width: 719px) and (any-pointer: coarse), (max-height: 500px) and (pointer: coarse) {
   .meta { display: none; }
-  .about-frame { display: block; }
 }
 
 /* A short window, or the page zoomed to 400 %: the page scrolls and the map keeps a usable
@@ -1043,14 +1146,12 @@ ul.measured li + li { margin-top: 2px; }
 }
 
 /* A short touch screen (a phone held sideways) is not a zoomed page: no page scroll, the map
-   fills what the header and toolbar leave, and the level tabs (scrolling sideways inside
-   themselves) and the find box share one row. */
+   fills what the header leaves, and the level tabs scroll sideways inside themselves. */
 @media (max-height: 500px) and (pointer: coarse) {
   body { overflow: hidden; }
   .app { height: 100%; overflow: hidden; }
   .stage { flex: 1 1 auto; height: auto; }
-  .top { min-height: 0; padding-top: 4px; padding-bottom: 4px; }
-  .toolbar { flex-wrap: nowrap; padding-top: 0; padding-bottom: 4px; }
+  .toolbar { flex: 1 1 auto; flex-wrap: nowrap; }
   .levels {
     flex: 1 1 auto;
     width: auto;
@@ -1061,7 +1162,7 @@ ul.measured li + li { margin-top: 2px; }
     scrollbar-width: none;
   }
   .level-btn { flex: none; }
-  .find { flex: 0 1 240px; flex-basis: 240px; min-width: 140px; }
+  /* (The find box takes the one line's widths: its magnifier below 1280 px, as with a mouse.) */
 }
 
 /* The page zoomed to 200-400 % (a short window with a mouse): the sheets flow below the map and
@@ -1081,14 +1182,21 @@ ul.measured li + li { margin-top: 2px; }
    lineage's own row and the sheet's grip need marks that survive; the glass is solid. */
 @media (forced-colors: active) {
   :root { --glass: Canvas; --glass-sheet: Canvas; }
-  .level-btn[aria-pressed="true"] { border-bottom: 3px solid Highlight; text-decoration: underline 2px; text-underline-offset: 4px; }
+  .level-btn[aria-pressed="true"], .cj-view[aria-pressed="true"] { border-bottom: 3px solid Highlight; text-decoration: underline 2px; text-underline-offset: 4px; }
+  /* The forced colour named: Chromium resolves -webkit-text-fill-color's currentColor from the authored colour, which
+     axe reads (the pill's and the seal's ink measured on Canvas). */
+  .level-btn[aria-pressed="true"], .level-btn[aria-pressed="true"] .n, .seal, .tag.seal { color: CanvasText; }
   .levels::before { display: none; }
   .lineage .here .lv::after { background: CanvasText; }
   .sheet-grip { background: CanvasText; }
   .sk, .sheet h2.is-loading { background: GrayText; }
   .chip-pass::before, .chip-none::before { background: CanvasText; }
   .sheet, .tooltip, .pill { -webkit-backdrop-filter: none; backdrop-filter: none; border: 1px solid CanvasText; }
-  .title-row::before, .find::after { forced-color-adjust: none; background: CanvasText; }
+  .find::after { forced-color-adjust: none; background: CanvasText; }
+  .seal { border: 1px solid CanvasText; }
+  .mark { forced-color-adjust: none; }
+  .mark-cell { stroke: CanvasText; }
+  .mark-seal { fill: CanvasText; }
   .find::before { border-color: CanvasText; }
 }
 

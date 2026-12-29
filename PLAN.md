@@ -4,7 +4,18 @@ A standalone application that does for any country what `pipeline/gis/` and its 
 Pakistan in the Shrines repository: bring up the country's boundaries, load datasets onto them,
 analyse them on a map, and get the code for every step.
 
-Status: **planning only. Nothing is built.** The technical design for the first two phases is
+Status (29 December 2026): **built, pre-alpha, not released.** Phases 1 to 9 of `docs/VISION.md` are
+built (README.md lists what), with the workbench, the left rail and Settings added on 11 December. CI
+(`.github/workflows/ci.yml`) has run green on GitHub on pull request #1 (newest green: head 2ae8dc4, run
+52481079768); its browser job runs the 32 checks of `tools/ci/browser_checks.sh`, which pass there on Chromium,
+and `web/scripts/views.json` names the check that opens each view. The data-loss fixes of 29 December (files
+written whole, `base_sha256` on plan, labels and Code view saves, keeps under a lock) are merged with their tests;
+`docs/ROADMAP.md`'s known limits say what they leave. Not yet true: no CI run on `main` (it gets one when the pull
+request merges); the nightly (`nightly.yml`) and WebKit have never run; the last recorded full pass of the test
+suite predates 2 December (CI runs the fast set), and F6 (the full suite with Stata and R on the Mac and the Windows
+laptop) has no results. The plan from here to a usable 1.0 is
+`docs/VISION_1_0.md` and `docs/PLAN_1_0.md`; this document is the plan of 26 November, kept as the record
+of its decisions. The technical design for the first two phases is
 `docs/SPEC_PHASE_0_1.md`; where it and this plan differ (the project store, section 3), it is
 current. The eleven decisions at the end were answered by Rauf
 in the chat on 26 November 2026; where an answer changed the plan, the section says so.

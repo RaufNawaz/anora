@@ -1,0 +1,47 @@
+{
+  "about": "Testland, built offline by fixtures/make_testland.py: 36 made-up districts in 3 provinces. Its CSVs (testland/) hold the Pakistan fixtures' values row for row under Testland's names.",
+  "level": 2,
+  "unit": "district",
+  "unit_label": "District",
+  "fe": "province",
+  "fe_label": "Province",
+  "key_column": "district",
+  "values": { "key": "testland_test_values", "file": "testland/test_values.csv" },
+  "outcome": { "key": "testland_test_outcome", "file": "testland/test_outcome.csv" },
+  "extra": [{ "key": "testland_literacy", "file": "testland/literacy.csv" }],
+  "few": { "key": "testland_few_values", "file": "testland/few_values.csv", "x": "few_value", "y": "few_outcome" },
+  "map_values": "testland/test_map_values.csv",
+  "misspelt": "Elsbrige",
+  "meant": { "id": "D05", "name": "Elsbridge", "value": 17, "parent": "Highmoor", "ratio": "0.94" },
+  "unknown": "Nowhere Test Place",
+  "no_value": "Ashgrove",
+  "figure_min": 36,
+  "map_unit": "Corvan",
+  "explore_x2": "literacy",
+  "lines": "testland/test_lines.geojson",
+  "drops": { "xlsx": "testland/test_values.xlsx", "xlsx_rows": 11, "raster": "testland/test_grid.tif", "points": "testland/test_points.csv", "points_rows": 7,
+    "dialect": "testland/test_values_1252.csv", "dialect_value": { "name": "Alder Cross", "value": 11.5 },
+    "polygons": "testland/test_polygons.geojson", "polygons_rows": 4, "polygons_rate": [0.5, 3.5] },
+  "old": {
+    "values": "testland/test_old_values.csv",
+    "keep": "^D[01]",
+    "merge": ["D00", "D01"],
+    "code": "OLD-AF",
+    "name": "Alder-Fallow",
+    "misspelt": "Garrow Valey",
+    "meant": "Garrow Valley",
+    "units": 5
+  },
+  "parents": {
+    "key": "testland_survey",
+    "file": "testland/parent_survey.csv",
+    "column": "province",
+    "offers": [
+      { "parent": "Fell", "unit": "P2", "name": "Eastfell", "turns": ["Ashgrove"] },
+      { "parent": "Marsh", "unit": "P1", "name": "Saltmarsh", "turns": ["MARROW BAY", "Nettlecombe"] },
+      { "parent": "Moor", "unit": "P0", "name": "Highmoor", "turns": ["Alder Cross"] }
+    ],
+    "fuzzy": "Fallowfeld",
+    "orphan": { "parent": "North", "key": "Nowhere Hills" }
+  }
+}

@@ -14,4 +14,5 @@ import as a replayable recipe with its checks.
     interpolate.py  values on other polygons moved onto every unit and hexagon by area (modelled)
     lines.py        roads, rivers, borders: length density, distance to the nearest, share within B km
     crosswalk.py    older boundaries compared with the frame's, and tables keyed to them bridged onto it
+    remove.py       an unused import discarded to build/discarded/ with Undo; a used one retired (decision 5)
 """

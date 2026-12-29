@@ -7,11 +7,13 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } 
 import { GitCompareArrows, Map as MapIcon, Upload } from "lucide-react";
 import { api, type AddResult, type Crosswalk, type CrosswalkKind, type Dataset, type LevelInfo, type Preview } from "./api";
 import { columnTitle } from "./Data";
+import { tooLarge, type AddFromDisk, type FilePreview } from "./DropZone";
 import { capitalise, count, plural, sortChecks } from "./format";
 import type { FigureKey } from "./Maps";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Skeleton } from "./Panels";
 import "./outputs.css";
+import { Lead } from "./Why";
 
 type Row = NonNullable<Crosswalk["rows"]>[number];
 type Run = <T>(what: string, fn: () => Promise<T>) => Promise<T | null>;
@@ -97,6 +99,12 @@ export function KindsLegend(props: { kinds: KindsMap; elsewhere: { levelName: st
   );
 }
 
+/** The commands that add Boundary years' two files from disk when they are over the upload limit (DropZone.tsx, tooLarge). */
+const CROSSWALK_ADD: AddFromDisk = { command: "anora crosswalk add", needs: "it also needs --id, the old units' id column",
+  reads: "the polygons", smaller: "" };
+const BRIDGED_ADD: AddFromDisk = { command: "anora data add", needs: "a table keyed by the old units also needs "
+  + "--old-boundaries with the crosswalk's key, and --key", reads: "a table", smaller: " (only the rows and columns the study needs)" };
+
 type View =
   | { kind: "list" }
   | { kind: "setup"; preview: Preview }
@@ -138,6 +146,8 @@ export function BoundaryYears(props: {
         : `${file.name} is not a CSV or Stata (.dta) file.`);
       return;
     }
+    const big = tooLarge(file, want === "polygons" ? CROSSWALK_ADD : BRIDGED_ADD);
+    if (big) return props.onError(big);
     const p = await props.run("Reading the file", () => api.upload(file));
     if (!p) return;
     if (want === "polygons") {
@@ -374,6 +384,8 @@ function BridgeForm(props: {
   onSubmit: (key: string, body: Record<string, unknown>) => void;
 }) {
   const p = props.preview;
+  // A CSV is read in the reading the preview was read in (the server's proposal), named below and sent with the import.
+  const d = (p as FilePreview).dialect;
   const [key, setKey] = useState(p.key);
   const [keyColumn, setKeyColumn] = useState("");
   const [by, setBy] = useState<"code" | "name">(props.xw.name_column ? "name" : "code");
@@ -386,13 +398,14 @@ function BridgeForm(props: {
     e.preventDefault();
     if (missing.length) return;
     props.onSubmit(key.trim(), { kind: "bridged", sha256: p.sha256, filename: p.filename, crosswalk: props.xw.key,
-      key_column: keyColumn, by, extensive: ext, intensive: int, weights });
+      key_column: keyColumn, by, extensive: ext, intensive: int, weights,
+      ...(d ? { encoding: d.encoding, delimiter: d.delimiter, decimal: d.decimal } : {}) });
   }
   return (
     <form className="data-form" onSubmit={submit}>
-      <p className="note">{p.filename}: {plural(p.n_rows, "row")}, keyed by the old units of {props.xw.key}. Its keys are
-        matched to the old units (exact matches taken, every other key confirmed one by one), then each value is moved
-        onto the {props.xw.level_name} units by the shares of the pieces.</p>
+      <Lead why={<>Its keys are matched to the old units (exact matches taken, every other key confirmed one by one),
+        then each value is moved onto the {props.xw.level_name} units by the shares of the pieces.{d && <> {d.found} The
+        import reads it so.</>}</>}>{p.filename}: {plural(p.n_rows, "row")}, keyed by the old units of {props.xw.key}.</Lead>
       <div className="field">
         <label htmlFor="br-key">Name in this project</label>
         <input id="br-key" value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off" />
@@ -427,7 +440,7 @@ function BridgeForm(props: {
         <label htmlFor="br-weights">Weights</label>
         <select id="br-weights" value={weights} onChange={(e) => setWeights(e.target.value)}>
           <option value="area">Area: each piece by its share of the area</option>
-          {(props.datasets ?? []).filter((d) => d.layer).map((d) => (
+          {(props.datasets ?? []).filter((d) => d.layer && !d.retired).map((d) => (
             <optgroup key={d.key} label={`Population: ${d.key}`}>
               {d.columns.map((c) => <option key={c.name} value={`population:${d.key}.${c.name}`}>{columnTitle(c, c.name)}</option>)}
             </optgroup>

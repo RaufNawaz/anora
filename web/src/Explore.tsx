@@ -13,6 +13,7 @@ import { capitalise, count, csvCell } from "./format";
 import { Failure, Skeleton } from "./Panels";
 import { fn, termName } from "./ResultCard";
 import { useWidth } from "./ResultExtras";
+import type { Follow } from "./Follow";
 import type { Col, LevelKey } from "./hash";
 import "./outputs.css";
 
@@ -41,12 +42,14 @@ export default function ExploreView(props: {
   vars: Variables; announce: (t: string) => void;
   /** Draw the variables on the map at the unit's level (App): one as a layer, two compared. */
   onMap?: (cols: Col[], level: LevelKey) => void;
+  /** What is explored, for the map to follow (App, Follow.tsx): the level and the variables, as imported. */
+  onFollow?: (f: Follow) => void;
   /** Draw the clusters of local Moran's I on the map (App), as kinds. */
   onKinds?: (k: KindsMap) => void;
 }) {
   const v = props.vars;
   const [unit, setUnit] = useState(() => (v.units.find((u) => u.key !== "hex") ?? v.units[0])?.key ?? "");
-  const here = v.variables.filter((z) => z.units.includes(unit));
+  const here = v.variables.filter((z) => z.units.includes(unit) && !z.retired);
   // the groupings (provinces, districts) a unit level can be split by, with their plural names
   const groupsAt = (u: string) => Object.entries(v.groups).filter(([, us]) => us.includes(u)).map(([g]) => ({ key: g, plural: v.units.find((z) => z.key === g)?.plural ?? g }));
   const [x, setX] = useState<Pick>(() => ({ key: here[0]?.key ?? "", tf: "none" }));
@@ -69,13 +72,14 @@ export default function ExploreView(props: {
     if (!picked && blinded.includes(x.key)) setX({ key: firstOpen(), tf: "none" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blinded]);
-  // A unit without the chosen variables: the first open one that is there, and no second.
+  // A unit without the chosen variables (or a dataset retired since, the variables asked again): the first open one
+  // that is there, and no second.
   useEffect(() => {
     if (!here.some((z) => z.key === x.key)) setX({ key: firstOpen(), tf: "none" });
     if (y.key && !here.some((z) => z.key === y.key)) setY({ key: "", tf: "none" });
     if (ctl.key && !here.some((z) => z.key === ctl.key)) setCtl({ key: "", tf: "none" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unit]);
+  }, [unit, v]);
 
   async function load() {
     if (!x.key || !here.some((z) => z.key === x.key) || blinded.includes(x.key)) return;
@@ -112,6 +116,15 @@ export default function ExploreView(props: {
       props.announce(cols.length === 2 ? "The two variables compared on the map, untransformed." : "The variable drawn on the map, untransformed.");
     }
     : undefined;
+  // The map follows what is explored (unless pinned): its level and its variables, untransformed.
+  useEffect(() => {
+    if (!data || !u) return;
+    const level: LevelKey = u.key === "hex" || u.level === null ? "hexagons" : u.level;
+    props.onFollow?.({ from: "explore", id: null, label: data.y ? `${data.x.label} and ${data.y.label}` : data.x.label, level,
+      cols: level !== "hexagons" && cols.every((c) => c.key) ? cols : [],
+      why: level === "hexagons" ? "a dataset is not drawn on the hexagons" : cols.every((c) => c.key) ? null : "a variable has no dataset layer to draw" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
 
   const options = (...skip: string[]) => groupBy(here.filter((z) => !skip.includes(z.key))).map(([g, xs]) => (
     <optgroup key={g} label={g}>

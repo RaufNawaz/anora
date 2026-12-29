@@ -15,7 +15,8 @@
                                                            (misstable patterns); keys required, as above.
     GET /api/explore/rows?unit=U[&dataset=K][&sort=K|name|id][&desc=1][&q=TEXT][&offset=0][&limit=100]
                                                            a page of the table at U (anora.analysis.browse): every
-                                                           variable there or one dataset's, sorted (missing last),
+                                                           variable there (a retired dataset's left out) or one
+                                                           dataset's, sorted (missing last),
                                                            filtered by part of a name or id, at most 500 rows; a
                                                            blinded column's values are None, sorting by it is 422.
     GET /api/explore/scale?unit=U&keys=K1,K2,...          how well the variables hang together as one index:
@@ -136,9 +137,18 @@ def add_explore_routes(app: FastAPI, project_dir) -> None:
         """A page of the table at the unit; browse.rows withholds blinded values itself (no Blind rule needed)."""
         from anora.analysis import browse
         from anora.analysis import prereg as pr
-        return answer(lambda ctx: browse.rows(
-            ctx, unit, dataset=dataset or None, blinded=frozenset(pr.state(project_dir)["blinded"]),
-            codebook=cache.get()[1], sort=sort or None, desc=desc, q=q, offset=offset, limit=limit))
+        from anora.ingest.remove import retired
+        from anora.project import ProjectError
+
+        def page(ctx):
+            try:
+                gone = frozenset(retired(project_dir))  # hidden from every variable, as from the pickers (decision 5)
+            except ProjectError as e:                   # recipes/retired.tsv cannot be read: named, not a 500
+                raise HTTPException(400, detail=str(e)) from None
+            return browse.rows(
+                ctx, unit, dataset=dataset or None, blinded=frozenset(pr.state(project_dir)["blinded"]),
+                codebook=cache.get()[1], sort=sort or None, desc=desc, q=q, offset=offset, limit=limit, retired=gone)
+        return answer(page)
 
     @app.get("/api/power")
     def power(unit: str, x: str, c: str = "", fe: str = "", alpha: float = 0.05, power: float = 0.8):

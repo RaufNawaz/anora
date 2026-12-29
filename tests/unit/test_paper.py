@@ -173,8 +173,8 @@ def test_the_latex_compiles(project, pp, tmp_path):
             "methods": methods.render(pp, "tex", standalone=True)}
     (tmp_path / "numbers.tex").write_text(numbers.render(pp, "tex"), encoding="utf-8", newline="\n")
     first = numbers.rows(pp)[0]["macro"]
-    docs["numbers"] = ("\\documentclass{article}\n\\input{numbers.tex}\n\\begin{document}\nn is \\" + first
-                       + ".\n\\end{document}\n")
+    docs["uses_numbers"] = ("\\documentclass{article}\n\\input{numbers.tex}\n\\begin{document}\nn is \\" + first
+                            + ".\n\\end{document}\n")
     for name, text in docs.items():
         (tmp_path / f"{name}.tex").write_text(text, encoding="utf-8", newline="\n")
         r = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", f"{name}.tex"], check=False,
@@ -454,6 +454,25 @@ def test_checks_table_has_each_ols_tests_diagnostics(project, pp, tmp_path, caps
         assert cl.get(f"/api/paper/checks?ids={t1},{t3}&format=md").text == checks.render(pp, [t1, t3], "md")
         assert cl.get("/api/paper/checks").status_code == 422
 
+
+def test_checks_table_withholds_p_below_10_residual_df_of_the_fit(project, pp, monkeypatch):
+    """Decision 2 holds in the paper too: a test whose fit has 3 clusters (G - 1 = 2) gets a dash for each p, and a
+    note naming why; its statistics' rows are kept. The other test's column is unchanged."""
+    from anora.paper import checks
+    _, (t1, _, t3) = project
+    whole = checks.build(pp, [t1, t3])
+    real = c.chosen
+    monkeypatch.setattr(c, "chosen", lambda pp_, ids: [{**e, "G": 3} if e["id"] == t1 else e for e in real(pp_, ids)])
+    t = checks.build(pp, [t1, t3])
+    rows, was = {r[0]: r[1:] for r in t["rows"]}, {r[0]: r[1:] for r in whole["rows"]}
+    for k in ("Breusch-Pagan p", "White p", "RESET p", "Jarque-Bera p"):
+        assert rows[k][0] in ("\u2014", "") and rows[k][1] == was[k][1]
+    assert rows["Breusch-Pagan p"][0] == "\u2014" and was["Breusch-Pagan p"][0] != "\u2014"
+    assert rows["N"] == was["N"] and rows["Largest VIF"] == was["Largest VIF"]
+    held = [n for n in t["notes"] if n.startswith("\u2014: p withheld")]
+    assert held == [(f"\u2014: p withheld for test {t1}: the fit this check rests on has 2 residual degrees of freedom "
+                     "(3 clusters, G \u2212 1), fewer than 10.")]
+    assert not any("withheld" in n for n in whole["notes"])
 
 def test_eform_shows_poisson_columns_as_rate_ratios(project, pp, tmp_path):
     import math

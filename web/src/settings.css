@@ -13,14 +13,14 @@
 
 /* --- the choices as tokens ------------------------------------------------------------------- */
 
-:root[data-text="small"] { --fs-xs: 0.6875rem; --fs-sm: 0.75rem; --fs-md: 0.8125rem; --fs-text: 0.8125rem; --fs-lg: 0.875rem; --fs-xl: 1.125rem; }
-:root[data-text="large"] { --fs-xs: 0.8125rem; --fs-sm: 0.9375rem; --fs-md: 1rem; --fs-text: 1.0625rem; --fs-lg: 1.0625rem; --fs-xl: 1.4375rem; }
+:root[data-text="small"] { --fs-xs: 0.6875rem; --fs-sm: 0.75rem; --fs-md: 0.8125rem; --fs-text: 0.8125rem; --fs-lg: 0.875rem; --fs-xl: 1.3125rem; }
+:root[data-text="large"] { --fs-xs: 0.8125rem; --fs-sm: 0.9375rem; --fs-md: 1rem; --fs-text: 1.0625rem; --fs-lg: 1.0625rem; --fs-xl: 1.6875rem; }
 
 :root[data-density="compact"] {
   --lh: 1.4;
   --gap: 8px;
   --control-h: 28px;
-  --header-h: 44px;
+  --header-h: 40px;
   --inset: 10px;
   --rail-pad: 4px;
   --rail-item-h: 44px;
@@ -30,7 +30,7 @@
 :root[data-corners="square"] { --radius-sm: 0; --radius: 0; --radius-lg: 0; }
 
 :root[data-font="system"] { --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-:root[data-font="serif"] { --font: "Iowan Old Style", Charter, "Bitstream Charter", Cambria, Georgia, serif; }
+:root[data-font="serif"] { --font: var(--font-serif); }
 
 /* As app.css under prefers-reduced-motion; map moves read the attribute too (theme.ts). */
 :root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after {
@@ -89,6 +89,17 @@
 
 .settings-group { margin-bottom: 20px; }
 .settings-group h3 { margin: 0 0 8px; font-size: var(--fs-md); font-weight: 650; }
+/* "Advanced: your CSS": the heading is the button that opens the CSS box and the names (the tokens) under it. */
+.settings-disclose { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-h); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.settings-disclose::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+.settings-disclose[aria-expanded="true"]::before { transform: rotate(45deg); }
+/* The Network group's ledger (Network.tsx): a table that scrolls sideways inside the group, never the sheet. */
+.settings-ledger-facts { margin: 0 0 8px; padding-left: 18px; font-size: var(--fs-sm); }
+.settings-ledger-wrap { overflow: auto; max-height: 320px; margin: 6px 0; border: 1px solid var(--border); border-radius: var(--radius); }
+.settings-ledger { border-collapse: collapse; font-size: var(--fs-xs); width: 100%; }
+.settings-ledger th, .settings-ledger td { padding: 4px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+.settings-ledger th { position: sticky; top: 0; background: var(--surface-sunk); font-weight: 550; color: var(--text-muted); }
+.settings-ledger td:first-child { white-space: nowrap; font-family: var(--font-mono); }
 /* A row: the name, then the control beside it, or under it where the panel is narrow. */
 .settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; }
 .settings-name { flex: 0 0 7.5em; font-size: var(--fs-sm); color: var(--text-muted); }
@@ -134,3 +145,9 @@
 .settings-ask p { margin-bottom: 8px; }
 .settings-ask code { white-space: nowrap; }
 .settings-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Remove Anora's settings says the folder it emptied, a long path that must wrap within the sheet. */
+.settings-sheet .note[role="status"] { overflow-wrap: anywhere; }
+/* Settings, About: the version, Check for updates and the automatic check (PLAN_1_0 P6, Updates.tsx). */
+.updates-about { margin-top: 16px; }
+.notices-about { margin-top: 16px; }

@@ -10,7 +10,7 @@ from anora.server.app import add_analysis_routes
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB = [ROOT / "web" / "src" / f for f in ("Conjecture.tsx", "ResultCard.tsx", "ResultExtras.tsx", "Explore.tsx", "Plan.tsx",
-                                         "Log.tsx", "conjecture.css")]
+                                         "Log.tsx", "conjecture.css", "Plate.tsx", "plate.css", "checks.tsx")]
 CAUSAL = re.compile(r"\b(effects?|impacts?|leads? to|led to|drives?|driven|driving|causes?|caused|causal|affects?|affected)\b",
                     re.IGNORECASE)
 NAME = re.compile(r"fixed[ -]effects?", re.IGNORECASE)
@@ -24,7 +24,8 @@ def _hits(text: str) -> list[str]:
 def test_no_causal_words_in_the_conjecture_files():
     texts = {p.name: p.read_text(encoding="utf-8") for p in WEB}
     texts["jobs.py"] = Path(jobs.__file__).read_text(encoding="utf-8")
-    for mod in ("analysis/power.py", "stats/sensitivity.py", "stats/diagnostics.py", "stats/wildboot.py", "analysis/more.py"):
+    for mod in ("analysis/power.py", "stats/sensitivity.py", "stats/diagnostics.py", "stats/wildboot.py", "analysis/more.py",
+                "analysis/nextchecks.py", "analysis/registry.py"):
         texts[mod] = (ROOT / "src" / "anora" / mod).read_text(encoding="utf-8")
     texts["app.py add_analysis_routes"] = inspect.getsource(add_analysis_routes)
     texts["cli.py cmd_run"] = inspect.getsource(cli.cmd_run)

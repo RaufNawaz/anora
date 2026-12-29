@@ -1,14 +1,18 @@
 // "Test a conjecture" (the Shrines viewer's panel, viewer_index.html 1034-1092 and 4595-4932): the
 // sheet with three views (the form, the latest result, the analysis log) and the form itself. The
 // server validates and runs every specification (src/anora/analysis); this file only builds the
-// specification, shows the server's refusal as it is written, and asks after the background job.
+// specification, shows the server's refusal as it is written with what would make it possible (refusal.ts), and asks
+// after the background job.
 //
 // The owner's rules: the expected sign of every explanatory variable is chosen before the run and
 // restated above the result; every run is logged and counted in Benjamini-Hochberg; results are
 // worded as associations, never otherwise.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
-import { api, pollJob, type Analyses, type CjVariable, type Job, type Sign, type Spec, type SpecVar, type Tools, type TestId, type Variables } from "./api";
+import { api, pollJob, type Analyses, type CjVariable, type Dataset, type Job, type Sign, type Spec, type SpecVar, type Tools, type TestId, type User, type Variables } from "./api";
+import { InitialsField } from "./Initials";
+import { remedy } from "./refusal";
+import { Lead } from "./Why";
 import { CurveView } from "./Curve";
 import { capitalise, count, plural } from "./format";
 import Log from "./Log";
@@ -16,17 +20,20 @@ import PaperView from "./Paper";
 import PlanView, { addToPlan } from "./Plan";
 import RoundsView from "./Rounds";
 import ExploreView from "./Explore";
+import { followOfEntry, type Follow } from "./Follow";
 import type { Col, LevelKey } from "./hash";
 import type { ResidualMap } from "./ResultExtras";
 import type { KindsMap } from "./Crosswalk";
 import { Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
 import ResultCard, { termName } from "./ResultCard";
+import UnfinishedJobs from "./Unfinished";
+import { CourseTasks, CourseView, HandIn } from "./Course";
 import "./conjecture.css";
 
-export type View = "explore" | "test" | "result" | "curve" | "log" | "paper" | "plan" | "rounds";
+export type View = "explore" | "test" | "result" | "curve" | "log" | "paper" | "plan" | "rounds" | "tasks" | "handin" | "course";
 
 /** What the command palette or an address asks of the sheet: a view, and an action there; `n` makes each new. */
-export interface CjStart { view: View; action?: "every" | "residual" | "rerun"; n: number }
+export interface CjStart { view: View; action?: "every" | "residual" | "rerun" | "review"; check?: string; n: number }
 
 const SIGNS: { value: Sign; text: string }[] = [
   { value: "+", text: "+ positive" },
@@ -70,7 +77,8 @@ function specOf(s: Spec): Spec {
 }
 
 /** Each view's tab, where its section has more than one. */
-const TAB_TEXT: Partial<Record<View, string>> = { test: "New test", result: "Result", curve: "Curve", log: "Log", paper: "Paper outputs", rounds: "Referee rounds" };
+const TAB_TEXT: Partial<Record<View, string>> = { test: "New test", result: "Result", curve: "Curve", log: "Log", paper: "Paper outputs", rounds: "Referee rounds",
+  tasks: "Tasks", handin: "Hand in", course: "Course" };
 
 /** The conjectures sheet, shared by four of the rail's sections (Explore, Plan, Test, Paper): their views over GET
  * /api/variables, /api/analyses and /api/tools, read once. Which section and view are shown is App's; each section's
@@ -92,11 +100,16 @@ export function ConjectureSheet(props: {
   start?: CjStart | null;
   /** Draw the Explore view's variables on the map (App). */
   onExplored?: (cols: Col[], level: LevelKey) => void;
+  /** What Explore and the result shown ask the map to follow (App draws it while their view is open). */
+  onFollow?: (from: Follow["from"], f: Follow | null) => void;
   onKinds?: (k: KindsMap) => void;
   /** The log as read, each time (the rail's count of tests). */
   onLog?: (log: Analyses) => void;
   /** Open the Data section (where a section with no data sends the reader). */
   onData?: () => void;
+  /** The datasets as App last listed them: a change in which are there, retired or with which columns (an
+   * import, a discard, a retire, an Undo) asks for the variables again, as the sheet stays mounted once opened. */
+  datasets?: Dataset[] | null;
 }) {
   const view = props.viewOf(props.section);
   // Sections shown so far: each keeps its pane.
@@ -128,6 +141,14 @@ export function ConjectureSheet(props: {
     void loadLog();
     api.tools().then(setTools).catch(() => setTools(null));
   }, []);
+  const sets = JSON.stringify(props.datasets?.map((d) => [d.key, d.layer, !!d.retired, d.columns.map((c) => c.name)]) ?? null);
+  const listed = useRef(sets);
+  useEffect(() => {
+    if (listed.current === sets) return;
+    const first = listed.current === "null";       // the list's first answer: the mount already asked
+    listed.current = sets;
+    if (!first) loadVars();
+  }, [sets]);
   useEffect(() => {
     body.current?.closest(".sheet-body")?.scrollTo?.({ top: 0 });
     // On a phone the views scroll sideways: keep the one shown in sight (a palette command can pick any).
@@ -147,12 +168,19 @@ export function ConjectureSheet(props: {
     setFresh(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start?.n, !log]);
-  const action = start?.action === "every" || start?.action === "residual" ? { kind: start.action, n: start.n } : undefined;
+  const action = start?.action === "every" || start?.action === "residual" ? { kind: start.action, n: start.n }
+    : start?.check ? { kind: "check" as const, n: start.n, check: start.check } : undefined;   // a check from the palette
 
   const entry = log?.entries.find((e) => e.id === shown) ?? null;
   const ran = entry && !entry.error ? entry : null;
+  // The result shown: the map follows its test's outcome while the Result is open.
+  useEffect(() => {
+    if (entry && vars) props.onFollow?.("result", followOfEntry(entry, vars));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry?.id, !entry?.error, vars]);
   const title = view === "explore" ? "Explore the data" : view === "test" ? "Test a conjecture" : view === "log" ? "Analysis log" : view === "curve" ? "Specification curve"
     : view === "paper" ? "Paper outputs" : view === "plan" ? "Pre-registration" : view === "rounds" ? "Referee rounds"
+    : view === "tasks" ? "Course tasks" : view === "handin" ? "Hand in" : view === "course" ? "Course"
     : entry ? `Test #${entry.id}` : "Result";
   const kicker = log ? `The analysis log: ${plural(log.n, "test")}` : "The analysis log";
 
@@ -181,15 +209,17 @@ export function ConjectureSheet(props: {
       )}
       {v === "explore" && !noData && (varsError
         ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
-        : !vars ? <Skeleton rows={5} /> : <ExploreView vars={vars} announce={props.announce} onMap={props.onExplored} onKinds={props.onKinds} />)}
+        : !vars ? <Skeleton rows={5} /> : <ExploreView vars={vars} announce={props.announce} onMap={props.onExplored} onKinds={props.onKinds}
+          onFollow={(f) => props.onFollow?.("explore", f)} />)}
       {v === "test" && !noData && (varsError
         ? <Failure text={`The project's variables could not be read: ${varsError}`} onRetry={loadVars} />
         : !vars ? <><p className="visually-hidden">Reading the project's variables.</p><Skeleton rows={5} /></>
-          : <ConjectureForm vars={vars} announce={props.announce}
+          : <><UnfinishedJobs announce={props.announce} onRan={(id) => { setFresh(id); void loadLog().then(() => open(id)); }} />
+            <ConjectureForm vars={vars} announce={props.announce}
             onRan={(id) => {
               setFresh(id);
               void loadLog().then(() => open(id));
-            }} />)}
+            }} /></>)}
       {v === "result" && entry && vars && log && (
         <ResultCard entry={entry} vars={vars} m={log.m} others={log.entries} tools={tools} fresh={fresh === entry.id}
           announce={props.announce} onChanged={() => void loadLog()} onOpen={(id) => { setFresh(null); open(id); }}
@@ -202,7 +232,7 @@ export function ConjectureSheet(props: {
         ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
         : !log ? <><p className="visually-hidden">Reading the log.</p><Skeleton rows={4} /></>
           : <Log log={log} vars={vars} announce={props.announce} onOpen={(id) => { setFresh(null); open(id); }} onChanged={() => void loadLog()}
-            onExport={props.onExport} rerun={start?.action === "rerun" ? start.n : undefined} />)}
+            onExport={props.onExport} rerun={start?.action === "rerun" ? start.n : undefined} review={start?.action === "review" ? start.n : undefined} />)}
       {v === "paper" && (logError
         ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
         : !log ? <Skeleton rows={4} /> : <PaperView log={log} announce={props.announce} />)}
@@ -212,6 +242,9 @@ export function ConjectureSheet(props: {
       {v === "rounds" && (logError
         ? <Failure text={`The log could not be read: ${logError}`} onRetry={() => void loadLog()} />
         : !log ? <Skeleton rows={4} /> : <RoundsView log={log} announce={props.announce} />)}
+      {v === "tasks" && <CourseTasks />}
+      {v === "handin" && <HandIn announce={props.announce} />}
+      {v === "course" && (log ? <CourseView log={log} vars={vars} announce={props.announce} /> : <Skeleton rows={4} />)}
     </div>
   );
 
@@ -262,7 +295,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
   const unitOf = (k: string) => v.units.find((u) => u.key === k);
   const label = (k: string) => byKey.get(k)?.label ?? k;
   const used = [spec.y, ...spec.x, ...spec.c].filter(Boolean).map((x) => x!.key);
-  const here = v.variables.filter((x) => x.units.includes(spec.unit));
+  const here = v.variables.filter((x) => x.units.includes(spec.unit) && (!x.retired || used.includes(x.key)));
   const unit = unitOf(spec.unit);
   const yVar = spec.y ? byKey.get(spec.y.key) : undefined;
   const canPoisson = !!yVar?.count;
@@ -336,9 +369,21 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
     }
   }
 
+  // The person's initials for new ids (Initials.tsx): asked once, before the first test is logged.
+  const [user, setUser] = useState<User | null>(null);
+  const [askInitials, setAskInitials] = useState(false);
+  useEffect(() => {
+    api.user().then((u) => alive.current && setUser(u), () => undefined);     // an older server: never asked
+  }, []);
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!ready) return;
+    if (user && !user.asked) return setAskInitials(true);
+    await record();
+  }
+
+  async function record() {
     setError(null);
     try {
       const { job: id } = await api.conjecture(sent);
@@ -381,10 +426,10 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
 
   return (
     <form className="cj-form" onSubmit={submit} aria-describedby="cj-about">
-      <p id="cj-about" className="note">An exploratory specification log. Write the conjecture and the sign you expect
+      <Lead id="cj-about" why={<>An exploratory specification log. Write the conjecture and the sign you expect
         before you run it; every run is kept in the log, earlier versions included, and counted in the
         Benjamini–Hochberg adjustment, hidden ones too. Treat a result as exploratory unless the specification was
-        written down elsewhere before you looked at the data.</p>
+        written down elsewhere before you looked at the data.</>}>Every run is logged and counted.</Lead>
 
       <div className="field">
         <label htmlFor="cj-statement">The conjecture, in words</label>
@@ -530,6 +575,11 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
         )}
       </div>
 
+      {askInitials && <InitialsField user={user} prompt announce={props.announce} onDone={(u) => {
+        setUser(u);
+        setAskInitials(false);
+        void record();
+      }} />}
       <div className="cj-actions">
         <button type="submit" className="btn btn-primary" disabled={!ready} aria-describedby="cj-validity">
           {busy ? "Running…" : "Record and test"}</button>
@@ -541,7 +591,7 @@ function ConjectureForm(props: { vars: Variables; announce: (t: string) => void;
         {busy && job && <p className="note">{job.state === "queued" ? `Queued${job.ahead ? ` (${job.ahead} ahead)` : ""}.` : `Running: ${job.seconds ?? 0} s.`}
           {spec.unit === "hex" ? " Hexagon-level tests take minutes." : ""}</p>}
         {!busy && todo.length > 0 && <p className="note">Still to do: {todo.join("; ")}.</p>}
-        {!busy && refused && <p className="cj-refused"><span className="ref-label">Cannot run:</span> {refused}.</p>}
+        {!busy && refused && <p className="cj-refused"><span className="ref-label">Cannot run:</span> {refused}.{remedy(refused) ? ` ${remedy(refused)}.` : ""}</p>}
         {!busy && !todo.length && !refused && !checking && (
           <p className="note">Ready: {sent.y ? termName(label(sent.y.key), sent.y.tf) : ""} on {sent.x.map((x) => `${termName(label(x.key), x.tf)} (${x.sign === "0" ? "no prediction" : x.sign === "+" ? "+" : "−"})`).join(", ")}{sent.c.length ? `, with ${sent.c.length} control${sent.c.length === 1 ? "" : "s"}` : ""}, {unit?.plural}.</p>
         )}

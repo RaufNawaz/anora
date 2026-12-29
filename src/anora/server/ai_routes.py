@@ -1,13 +1,17 @@
 """The optional AI's endpoints (a project only; anora.ai). Off until the researcher connects one; the key goes to
-the user's settings folder (anora.ai.settings) and is never sent back, only where it comes from.
+the OS keychain, or the user's settings folder where there is none (anora.ai.settings), and is never sent back, only
+where it comes from.
 
-    GET  /api/ai              {connection (null when none; never the key), providers, kinds, grants, steps, pending, busy}
+    GET  /api/ai              {connection (null when none; never the key), keychain (the name of the system's, or null),
+                              providers, kinds, grants, steps, pending, busy}
     POST /api/ai/connect      {provider, model, base_url?, key?}: key null keeps the stored one (or the environment's)
     POST /api/ai/disconnect   the settings file and the key deleted; the session's grants and the conversation end
     POST /api/ai/notice       the researcher has read the one sentence of what is sent to the provider
     POST /api/ai/models       {models}: the names the connected provider lists
     POST /api/ai/message      {text}: 202; the model answers in the background (poll GET /api/ai)
     POST /api/ai/answer       {choice: "refuse" | "once" | "session" | "always"}: the pending request's answer; 202
+    POST /api/ai/resume       the model turn a limit (a 429, the network) stopped asked again; 202 (PLAN_1_0 RESUME)
+    POST /api/ai/stop         a limit no longer waited out: the turn waits for Resume
     POST /api/ai/revoke       {kind, dataset?}: a grant switched off
     POST /api/ai/clear        the conversation started again (the grants stay)
 
@@ -46,7 +50,7 @@ def add_ai_routes(app: FastAPI, project_dir) -> None:
     def state(code: int = 200):
         """Everything the panel shows, never the key."""
         s = need()
-        out = {"connection": settings.public(settings.load()),
+        out = {"connection": settings.public(settings.load()), "keychain": settings.keychain_label(),
                "providers": [{"key": p, "label": settings.LABEL[p], "default_url": settings.DEFAULT_URL[p],
                               "env": settings.ENV_KEYS[p]} for p in settings.PROVIDERS],
                "kinds": {k: {"text": t, "scopes": gr.scopes(k)} for k, t in gr.KINDS.items()},
@@ -121,6 +125,18 @@ def add_ai_routes(app: FastAPI, project_dir) -> None:
             raise HTTPException(422, detail="choice is refuse, once, session or always")
         guarded(s.answer, choice, False)
         return state(202)
+
+    @app.post("/api/ai/resume")
+    def resume_turn():
+        """Ask again the model turn a limit stopped (PLAN_1_0 RESUME)."""
+        guarded(need().resume, False)
+        return state(202)
+
+    @app.post("/api/ai/stop")
+    def stop_wait():
+        """Stop waiting out a limit; the turn waits for Resume."""
+        need().stop_wait()
+        return state()
 
     @app.post("/api/ai/revoke")
     def revoke(body: Annotated[Any, Body()]):

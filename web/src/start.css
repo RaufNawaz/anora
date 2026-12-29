@@ -1,0 +1,103 @@
+/* The start screen (Start.tsx): the Sheet's paper, ink and hairlines from tokens.css only; the serif on the wordmark,
+   the section heads and each study's name. Stable class names: .start the page, .start-card a recent project,
+   .start-form the open action's form, .start-job a running job. */
+
+.start { height: 100%; overflow-y: auto; padding: 28px clamp(16px, 5vw, 56px) 48px; background: var(--bg); }
+
+.start-head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap);
+  padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.start-word { display: flex; align-items: center; gap: 10px; }
+.start-word .mark { width: 32px; height: 32px; }
+.start-word h1, .start-h2, .start-card-name { font-family: var(--font-serif); font-variation-settings: "opsz" 40; }
+.start-word h1 { font-size: calc(var(--fs-xl) * 1.15); font-weight: 600; letter-spacing: -0.005em; }
+
+.start-body { display: grid; grid-template-columns: minmax(160px, 200px) 1fr; gap: 32px; margin-top: 24px; }
+.start-actions { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.start-actions .btn { justify-content: flex-start; }
+.start-actions .btn[aria-expanded="true"] { background: var(--pill); color: var(--pill-text); border-color: var(--pill); }
+.start-h2 { font-size: var(--fs-lg); font-weight: 600; margin-bottom: 10px; }
+
+.start-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); }
+.start-card { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.start-card-open { display: flex; flex-direction: column; gap: 4px; width: 100%; height: 100%; padding: 12px; border: 0;
+  background: none; text-align: left; cursor: pointer; border-radius: var(--radius-lg); }
+.start-card-open:hover { background: var(--surface-hover); }
+.start-card-missing { display: flex; flex-direction: column; gap: 4px; padding: 12px; background: var(--surface-sunk); }
+.start-outline { display: block; width: 100%; height: 96px; margin-bottom: 6px; }
+.start-outline path { fill: var(--map-fill); fill-opacity: var(--map-fill-opacity); stroke: var(--text); stroke-width: 0.6;
+  stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.start-card-name { font-size: var(--fs-md); font-weight: 600; }
+.start-card-facts { font-size: var(--fs-sm); color: var(--text-muted); }
+.start-card-path { display: block; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-card-folder { color: var(--text); font-weight: 600; }
+.start-card-kind { font-size: var(--fs-sm); font-weight: 550; }
+.start-card-where { margin: 0; min-width: 0; }
+
+.start-status, .start-form { max-width: 760px; margin: 24px 0 0 calc(min(200px, 30%) + 32px); }
+.start-form { padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.start-form label, .start-label { display: block; margin: 12px 0 4px; font-size: var(--fs-sm); font-weight: 550; }
+.start-form input[type="text"], .start-form input[type="number"], .start-form select {
+  width: 100%; min-height: var(--control-h); padding: 0.25em 8px; border: 1px solid var(--border-control);
+  border-radius: var(--radius); background: var(--surface); font-size: var(--fs-sm); }
+.start-form input[type="number"] { width: 8em; }
+.start-row { display: flex; gap: 8px; }
+.start-row input { flex: 1; }
+.start-step { margin: 0 0 12px; padding: 0 0 12px; border: 0; border-bottom: 1px solid var(--border); min-width: 0; }
+.start-step legend { padding: 0; font-family: var(--font-serif); font-size: var(--fs-md); font-weight: 600; }
+.start-form .start-choice { display: flex; align-items: baseline; gap: 8px; font-weight: 400; margin: 6px 0; }
+.start-choice input { accent-color: var(--accent); }
+.start-level { margin: 10px 0; padding-left: 10px; border-left: 2px solid var(--border); }
+.start-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 10px; }
+.start-cols label { font-weight: 400; }
+
+.start-job { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 12px; }
+.start-job-text { grid-column: 1; }
+.start-job .progress, .start-bar { grid-column: 1; margin: 0; }
+.start-job .btn { grid-column: 2; grid-row: 1 / span 2; }
+.start-bar { height: 4px; border-radius: 2px; background: var(--surface-sunk); overflow: hidden; }
+.start-bar span { display: block; height: 100%; background: var(--text); }
+
+@media (max-width: 720px) {
+  .start-body { grid-template-columns: 1fr; }
+  .start-actions { flex-direction: row; flex-wrap: wrap; }
+  .start-status, .start-form { margin-left: 0; }
+}
+
+/* New study's steps 2 and 3 (study_steps.py): a step done is one line with Change; the parts; the hexagons' table. */
+.start-done { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.start-done p { margin: 0; }
+.start-step-name { font-family: var(--font-serif); font-size: var(--fs-md); margin-right: 8px; }
+.start-files { margin-top: 8px; }
+.start-hex { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.start-hex th { text-align: left; font-weight: 550; color: var(--text-muted); border-bottom: 1px solid var(--border); padding: 4px 6px; }
+.start-hex td { border-bottom: 1px solid var(--border); padding: 2px 6px; }
+.start-hex .num { text-align: right; font-variant-numeric: tabular-nums; }
+.start-form .start-hex .start-choice { margin: 2px 0; }
+.start-hex-rule { margin-top: 8px; }
+
+/* Verify a package (package_check.py): one line per check, its result as a word on its colour, then its reason. */
+.start-checks { list-style: none; margin: 14px 0 0; padding: 0; font-size: var(--fs-sm); }
+.start-checks li { display: grid; grid-template-columns: 4.5em 6em minmax(0, 1fr); gap: 4px 10px; align-items: baseline;
+  padding: 6px 0; border-bottom: 1px solid var(--border); }
+.start-result { font-weight: 650; text-align: center; border-radius: var(--radius); padding: 0 4px; }
+.start-result-pass { color: var(--pass); background: var(--pass-bg); }
+.start-result-fail { background: var(--fail-bg); color: var(--fail-text); }
+.start-result-skip { color: var(--text-muted); background: var(--surface-sunk); }
+.start-check { font-family: var(--font-mono); font-size: var(--fs-xs); }
+.start-reason { overflow-wrap: anywhere; }
+.start-verdict { margin: 10px 0 4px; font-weight: 600; }
+@media (max-width: 720px) {
+  .start-checks li { grid-template-columns: 4.5em minmax(0, 1fr); }
+  .start-reason { grid-column: 1 / -1; }
+}
+
+/* Checkpoints and Resume (PLAN_1_0 RESUME): a job waiting out a limit or stopped, and the jobs a restart left. */
+.start-job-limited { display: flex; flex-wrap: wrap; align-items: center; }
+.start-job-limited .start-job-text { flex: 1 1 20rem; margin: 0; }
+.start-unfinished { margin-top: 24px; }
+.start-unfinished ul { list-style: none; margin: 0; padding: 0; }
+.start-unfinished li { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.start-unfinished li p { margin: 0 0 6px; }
+.start-unfinished li .btn + .btn { margin-left: 8px; }

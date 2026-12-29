@@ -10,6 +10,12 @@ export interface LevelInfo {
   n_units: number;
 }
 
+/** GET /api/user: new test ids take the initials ("rn-4"); "asked" once the person has answered; langs: the code
+ *  views' order, R first when this person's own reruns are mostly in R (review.code_langs; absent from an older server). */
+export interface User { initials: string | null; asked: boolean; author: string; langs?: Lang[] }
+/** GET /api/backup: the Study home's backup line (anora.analysis.anchor.backup): when git last committed the folder. */
+export interface Backup { git: boolean | null; committed: string | null; commit: string | null; changed: boolean | null; text: string }
+
 export interface Project {
   country: string;
   country_name: string | null;
@@ -135,10 +141,16 @@ export interface Dataset {
   kind?: string;
   /** The recipe's options, for every kind but a table (a bridged one's level is options.level). */
   options?: Record<string, unknown>;
+  /** Its row of recipes/retired.tsv (Remove.tsx): hidden from the pickers, kept; null when not retired. */
+  retired?: { key: string; retired: string; by: string } | null;
 }
 
 /** GET /api/datasets as sent: level is null for every kind but a table (useDataLayer fills it in). */
 export type ListedDataset = Omit<Dataset, "level"> & { level: number | null };
+
+/** The largest body the server takes (src/anora/server/app.py, MAX_BODY_BYTES; tests/unit/test_server_data.py pins
+ * the two together): a larger file is refused in the page before it is sent (DropZone.tsx, tooLarge). */
+export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
 /** POST /api/datasets: the upload, stored by its hash, and a preview of it. */
 export interface Preview {
@@ -185,7 +197,7 @@ export type PaperPart = "table" | "coefplot" | "sumstats" | "quantiles" | "spati
 export function paperUrl(what: PaperPart, params: Record<string, string | boolean | undefined>): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v) q.set(k, v === true ? "1" : v);
-  return `/api/paper/${what}?${q}`;
+  return apiUrl(`/api/paper/${what}?${q}`);
 }
 
 export interface MatchRequest {
@@ -238,16 +250,34 @@ export interface MatchTable {
 export const SERVER_DID_NOT_ANSWER =
   "the Anora server did not answer; check that `anora open` is still running, then try again";
 
+/** An address of Anora's own API, written "/api/...", resolved against the page's base: "/" under `anora open` and on
+ * the start screen, "/p/<id>/" where the launcher mounts the project (docs/SPEC_LAUNCHER.md), so one build serves
+ * both. Every such address goes through here: `npm run check:api` (web/scripts/api.check.ts) fails on one that does
+ * not. The page's own address keeps its directory (hash.ts changes only the query and the hash). */
+export function apiUrl(path: string): string {
+  return new URL("./", document.baseURI).pathname + path.replace(/^\//, "");
+}
+
 /** A request to the server. A failure is thrown as an Error whose message is for the reader: the
  * server's own detail, or its status, or SERVER_DID_NOT_ANSWER; never the request path, which is
  * written to the console instead. */
+/** True once the page is being left (a reload, another project, the start screen): the browser then cancels the
+ * requests still in flight, and their "Failed to fetch" is the page closing, not a server that did not answer, so it
+ * is not written to the console. */
+let leaving = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => { leaving = true; });
+  window.addEventListener("beforeunload", () => { leaving = true; });
+  window.addEventListener("pageshow", () => { leaving = false; });
+}
+
 export async function request<T>(method: string, path: string, init: RequestInit = {}, timeoutMs: number | null = REQUEST_LIMIT_MS, asText = false): Promise<T> {
   let r: Response;
   try {
     // A time limit, so a stalled answer ends in a message and "Try again" makes a new request.
     r = await fetch(path, { ...init, method, headers: { Accept: "application/json", ...init.headers }, signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined });
   } catch (e) {
-    console.error(`${method} ${path} failed:`, e);
+    if (!leaving) console.error(`${method} ${path} failed:`, e);
     if ((e as Error).name === "TimeoutError") throw new Error(`the server took more than ${timeoutMs! / 1000} s to answer; try again`);
     throw new Error(SERVER_DID_NOT_ANSWER);
   }
@@ -269,146 +299,162 @@ function get<T>(path: string, timeoutMs: number | null = REQUEST_LIMIT_MS): Prom
   return request<T>("GET", path, {}, timeoutMs);
 }
 
-/** A change: the server's write guard refuses any without X-Anora: 1 (a page on another site
- * cannot add that header without a preflight, which the server never grants). No time limit: a
- * large upload or a match against many units takes as long as it takes. */
+/** The header X-Anora: 1, which the write guard wants beside the cookie the one-time link gave this browser
+ * (src/anora/server/token.py; the cookie goes by itself): a page on another site cannot add that header without a
+ * preflight, which the server never grants. Every change sends it: send below, and the few that call request. */
+export const WRITE_TOKEN = "1";
+
+/** A change, with X-Anora. No time limit: a large upload or a match against many units takes as long as it
+ * takes. */
 function send<T>(method: "POST" | "PUT", path: string, body?: unknown, raw?: Blob): Promise<T> {
-  const headers: Record<string, string> = { "X-Anora": "1" };
+  const headers: Record<string, string> = { "X-Anora": WRITE_TOKEN };
   if (!raw && body !== undefined) headers["Content-Type"] = "application/json";
   return request<T>(method, path, { headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) }, null);
 }
 
 const REQUEST_LIMIT_MS = 60_000;
 
-/** Every server call by name: each method is one /api route; a change goes through send (the X-Anora guard). */
+/** Every server call by name: each method is one /api route; a change goes through send (the launch's token). */
 export const api = {
-  project: () => get<Project>("/api/project"),
-  units: (level: number) => get<UnitRow[]>(`/api/levels/${level}/units`),
-  geometry: (level: number) => get<UnitFeatureCollection>(`/api/levels/${level}/geometry`),
-  grid: () => get<Grid>("/api/grid"),
+  project: () => get<Project>(apiUrl("/api/project")),
+  units: (level: number) => get<UnitRow[]>(apiUrl(`/api/levels/${level}/units`)),
+  geometry: (level: number) => get<UnitFeatureCollection>(apiUrl(`/api/levels/${level}/geometry`)),
+  grid: () => get<Grid>(apiUrl("/api/grid")),
   unit: (id: string, level: number) =>
-    get<UnitCard>(`/api/units/${encodeURIComponent(id)}?level=${level}`),
+    get<UnitCard>(apiUrl(`/api/units/${encodeURIComponent(id)}?level=${level}`)),
   // The server answers {source, rows, note} (rows read from the build's checks file, or computed);
   // an older server answered the bare list. Either way the caller gets the rows.
   checks: () =>
     // No time limit: when the build's checks file is stale the server runs the checks (minutes for India).
-    get<CheckRow[] | { source: string; rows: CheckRow[]; note: string | null }>("/api/checks", null).then((r) =>
+    get<CheckRow[] | { source: string; rows: CheckRow[]; note: string | null }>(apiUrl("/api/checks"), null).then((r) =>
       Array.isArray(r) ? r : r.rows,
     ),
-  datasets: () => get<ListedDataset[]>("/api/datasets"),
+  datasets: () => get<ListedDataset[]>(apiUrl("/api/datasets")),
+  // The column this project draws on the map, in its build/view.json (server/view_routes.py).
+  view: () => get<{ layer: { key: string; column: string } | null; stored: boolean }>(apiUrl("/api/view")),
+  setView: (layer: { key: string; column: string } | null) => send<{ layer: { key: string; column: string } | null; stored: boolean }>("PUT", apiUrl("/api/view"), { layer }),
   // ingest_routes' layer: any kind at any level it has (a table only at its own), unlike /api/layers.
   layer: (key: string, column: string, level: number) =>
-    get<Record<string, number | null>>(`/api/datasets/${encodeURIComponent(key)}/layer/${encodeURIComponent(column)}?level=${level}`),
-  upload: (file: File) => send<Preview>("POST", `/api/datasets?filename=${encodeURIComponent(file.name)}`, undefined, file),
-  match: (key: string, body: MatchRequest) => send<MatchTable>("POST", `/api/datasets/${encodeURIComponent(key)}/match`, body),
+    get<Record<string, number | null>>(apiUrl(`/api/datasets/${encodeURIComponent(key)}/layer/${encodeURIComponent(column)}?level=${level}`)),
+  upload: (file: File, query: Record<string, string> = {}) => send<Preview>("POST", apiUrl(`/api/datasets?${new URLSearchParams({ filename: file.name, ...query })}`), undefined, file),
+  match: (key: string, body: MatchRequest) => send<MatchTable>("POST", apiUrl(`/api/datasets/${encodeURIComponent(key)}/match`), body),
   verdict: (key: string, v: { source_key: string; source_parent: string; unit_id: string | null }) =>
-    send<{ unresolved: number }>("PUT", `/api/datasets/${encodeURIComponent(key)}/verdicts`, { verdicts: [v] }),
-  import: (key: string) => send<MatchTable>("POST", `/api/datasets/${encodeURIComponent(key)}/import`),
-  add: (key: string, body: Record<string, unknown>) => send<AddResult>("POST", `/api/datasets/${encodeURIComponent(key)}/add`, body),
-  crosswalks: () => get<Crosswalk[]>("/api/crosswalks"),
-  crosswalk: (key: string) => get<Crosswalk>(`/api/crosswalks/${encodeURIComponent(key)}`),
+    send<{ unresolved: number }>("PUT", apiUrl(`/api/datasets/${encodeURIComponent(key)}/verdicts`), { verdicts: [v] }),
+  import: (key: string) => send<MatchTable>("POST", apiUrl(`/api/datasets/${encodeURIComponent(key)}/import`)),
+  add: (key: string, body: Record<string, unknown>) => send<AddResult>("POST", apiUrl(`/api/datasets/${encodeURIComponent(key)}/add`), body),
+  crosswalks: () => get<Crosswalk[]>(apiUrl("/api/crosswalks")),
+  crosswalk: (key: string) => get<Crosswalk>(apiUrl(`/api/crosswalks/${encodeURIComponent(key)}`)),
   buildCrosswalk: (body: { sha256: string; filename: string; id_column: string; name_column?: string; level?: number; key?: string }) =>
-    send<Crosswalk>("POST", "/api/crosswalks", body),
+    send<Crosswalk>("POST", apiUrl("/api/crosswalks"), body),
   paper: (what: PaperPart, params: Record<string, string | boolean | undefined>) =>
     request<string>("GET", paperUrl(what, params), {}, REQUEST_LIMIT_MS, true),
   // Conjectures (src/anora/analysis; Conjecture.tsx, ResultCard.tsx, Log.tsx).
-  variables: () => get<Variables>("/api/variables"),
-  checkSpec: (spec: Spec) => send<{ refused: string | null }>("POST", "/api/conjectures/check", spec),
-  conjecture: (spec: Spec) => send<{ job: string }>("POST", "/api/conjectures", spec),
-  job: (id: string) => get<Job>(`/api/jobs/${encodeURIComponent(id)}`),
-  analyses: () => get<Analyses>("/api/analyses"),
-  adjust: (method: AdjustMethod) => get<Adjusted>(`/api/analyses/adjust?method=${method}`),
-  hide: (id: TestId, hidden: boolean) => send<{ id: TestId; hidden: boolean }>("POST", `/api/analyses/${id}/hide`, { hidden }),
+  variables: () => get<Variables>(apiUrl("/api/variables")),
+  checkSpec: (spec: Spec) => send<{ refused: string | null }>("POST", apiUrl("/api/conjectures/check"), spec),
+  conjecture: (spec: Spec) => send<{ job: string }>("POST", apiUrl("/api/conjectures"), spec),
+  job: (id: string) => get<Job>(apiUrl(`/api/jobs/${encodeURIComponent(id)}`)),
+  analyses: () => get<Analyses>(apiUrl("/api/analyses")),
+  adjust: (method: AdjustMethod) => get<Adjusted>(apiUrl(`/api/analyses/adjust?method=${method}`)),
+  hide: (id: TestId, hidden: boolean) => send<{ id: TestId; hidden: boolean }>("POST", apiUrl(`/api/analyses/${id}/hide`), { hidden }),
   code: (id: TestId, lang: Lang) => request<string>("GET", codeUrl(id, lang), {}, REQUEST_LIMIT_MS, true),
-  tools: () => get<Tools>("/api/tools"),
-  runCode: (id: TestId, lang: Lang) => send<{ job: string }>("POST", `/api/analyses/${id}/run/${lang}`),
+  tools: () => get<Tools>(apiUrl("/api/tools")),
+  // The person's initials for new test ids (src/anora/server/user_routes.py): asked once, set in Settings.
+  user: () => get<User>(apiUrl("/api/user")),
+  setUser: (initials: string) => send<User>("PUT", apiUrl("/api/user"), { initials }),
+  removeSettings: () => send<{ removed: string[]; key: boolean; folder: string }>("POST", apiUrl("/api/settings/remove")),
+  report: (page: Record<string, string | boolean>) => send<{ text: string }>("POST", apiUrl("/api/report"), page),
+  backup: () => get<Backup>(apiUrl("/api/backup")),
+  runCode: (id: TestId, lang: Lang) => send<{ job: string }>("POST", apiUrl(`/api/analyses/${id}/run/${lang}`)),
   // The rest of the conjectures (src/anora/server/analysis_more.py; ResultExtras.tsx, Curve.tsx, Log.tsx).
-  residuals: (id: TestId) => get<Residuals>(`/api/analyses/${id}/units`),
-  lmTests: (id: TestId) => get<LmTests>(`/api/analyses/${id}/lm`),
-  predictive: (id: TestId, group: string) => get<Predictive>(`/api/analyses/${id}/predictive${group ? `?group=${encodeURIComponent(group)}` : ""}`),
-  dfbeta: (id: TestId, x: number) => get<Dfbeta>(`/api/analyses/${id}/dfbeta?x=${x}`),
-  avplot: (id: TestId, x: number) => get<AvPlot>(`/api/analyses/${id}/avplot?x=${x}`),
-  wildboot: (id: TestId, x: number) => get<WildBoot>(`/api/analyses/${id}/wildboot?x=${x}`),
+  residuals: (id: TestId) => get<Residuals>(apiUrl(`/api/analyses/${id}/units`)),
+  plate: (id: TestId) => get<import("./Plate").PlateFacts>(apiUrl(`/api/analyses/${id}/plate`)),
+  checkRegistry: () => get<import("./checks").CheckRegistry>(apiUrl("/api/analyses/checks")),
+  lmTests: (id: TestId) => get<LmTests>(apiUrl(`/api/analyses/${id}/lm`)),
+  predictive: (id: TestId, group: string) => get<Predictive>(apiUrl(`/api/analyses/${id}/predictive${group ? `?group=${encodeURIComponent(group)}` : ""}`)),
+  dfbeta: (id: TestId, x: number) => get<Dfbeta>(apiUrl(`/api/analyses/${id}/dfbeta?x=${x}`)),
+  avplot: (id: TestId, x: number) => get<AvPlot>(apiUrl(`/api/analyses/${id}/avplot?x=${x}`)),
+  wildboot: (id: TestId, x: number) => get<WildBoot>(apiUrl(`/api/analyses/${id}/wildboot?x=${x}`)),
   permutation: (id: TestId, x: number, within: string | null) =>
-    get<Permutation>(`/api/analyses/${id}/permutation?x=${x}${within ? `&within=${encodeURIComponent(within)}` : ""}`),
-  sensitivity: (id: TestId) => get<Sensitivity>(`/api/analyses/${id}/sensitivity`),
-  boxcox: (id: TestId) => get<BoxCox>(`/api/analyses/${id}/boxcox`),
-  quantile: (id: TestId, q: number) => get<Quantile>(`/api/analyses/${id}/quantile?q=${q}`),
-  compare: (id: TestId, other: TestId, x: number, std: number) => get<Compare>(`/api/analyses/${id}/compare?with=${encodeURIComponent(String(other))}&x=${x}&std=${std}`),
-  spline: (id: TestId, x: number, knots: number) => get<Spline>(`/api/analyses/${id}/spline?x=${x}&knots=${knots}`),
-  equivalence: (id: TestId, x: number, std: number) => get<Equivalence>(`/api/analyses/${id}/equivalence?x=${x}&std=${std}`),
-  lincom: (id: TestId, w: number[]) => get<Lincom>(`/api/analyses/${id}/lincom?w=${w.join(",")}`),
-  negbin: (id: TestId) => get<NegBin>(`/api/analyses/${id}/negbin`),
-  hurdle: (id: TestId, dist: "poisson" | "negbin" = "poisson") => get<Hurdle>(`/api/analyses/${id}/hurdle?dist=${dist}`),
+    get<Permutation>(apiUrl(`/api/analyses/${id}/permutation?x=${x}${within ? `&within=${encodeURIComponent(within)}` : ""}`)),
+  sensitivity: (id: TestId) => get<Sensitivity>(apiUrl(`/api/analyses/${id}/sensitivity`)),
+  boxcox: (id: TestId) => get<BoxCox>(apiUrl(`/api/analyses/${id}/boxcox`)),
+  quantile: (id: TestId, q: number) => get<Quantile>(apiUrl(`/api/analyses/${id}/quantile?q=${q}`)),
+  compare: (id: TestId, other: TestId, x: number, std: number) => get<Compare>(apiUrl(`/api/analyses/${id}/compare?with=${encodeURIComponent(String(other))}&x=${x}&std=${std}`)),
+  spline: (id: TestId, x: number, knots: number) => get<Spline>(apiUrl(`/api/analyses/${id}/spline?x=${x}&knots=${knots}`)),
+  equivalence: (id: TestId, x: number, std: number) => get<Equivalence>(apiUrl(`/api/analyses/${id}/equivalence?x=${x}&std=${std}`)),
+  lincom: (id: TestId, w: number[]) => get<Lincom>(apiUrl(`/api/analyses/${id}/lincom?w=${w.join(",")}`)),
+  negbin: (id: TestId) => get<NegBin>(apiUrl(`/api/analyses/${id}/negbin`)),
+  hurdle: (id: TestId, dist: "poisson" | "negbin" = "poisson") => get<Hurdle>(apiUrl(`/api/analyses/${id}/hurdle?dist=${dist}`)),
   zip: (id: TestId, inflate: "cons" | "vars" = "cons", dist: "poisson" | "negbin" = "poisson") =>
-    get<ZeroInflated>(`/api/analyses/${id}/zip?inflate=${inflate}&dist=${dist}`),
-  logit: (id: TestId, link: Logit["link"] = "logit") => get<Logit>(`/api/analyses/${id}/logit?link=${link}`),
-  huber: (id: TestId) => get<Huber>(`/api/analyses/${id}/huber`),
-  gamma: (id: TestId) => get<Gamma>(`/api/analyses/${id}/gamma`),
-  ppml: (id: TestId) => get<Ppml>(`/api/analyses/${id}/ppml`),
-  weighted: (id: TestId, by: string) => get<Weighted>(`/api/analyses/${id}/weighted?by=${encodeURIComponent(by)}`),
-  jackknife: (id: TestId) => get<Jackknife>(`/api/analyses/${id}/jackknife`),
-  tobit: (id: TestId, limits: "lower" | "upper" | "both" = "lower") => get<Tobit>(`/api/analyses/${id}/tobit?limits=${limits}`),
-  lag: (id: TestId, method: "gm" | "ml" = "gm") => get<SpatialLag>(`/api/analyses/${id}/lag?method=${method}`),
-  iv: (id: TestId, x: number, z: string[]) => get<Iv>(`/api/analyses/${id}/iv?x=${x}&z=${z.map(encodeURIComponent).join(",")}`),
-  interaction: (id: TestId, x: number, m: number) => get<Interaction>(`/api/analyses/${id}/interaction?x=${x}&m=${m}`),
-  joint: (id: TestId, pick: number[]) => get<Joint>(`/api/analyses/${id}/joint?pick=${pick.join(",")}`),
-  predictions: (id: TestId, x: number) => get<Predictions>(`/api/analyses/${id}/predictions?x=${x}`),
-  diagnostics: (id: TestId) => get<Diagnostics>(`/api/analyses/${id}/diagnostics`),
-  dispersion: (id: TestId) => get<Dispersion>(`/api/analyses/${id}/dispersion`),
-  dominance: (id: TestId) => get<Dominance>(`/api/analyses/${id}/dominance`),
+    get<ZeroInflated>(apiUrl(`/api/analyses/${id}/zip?inflate=${inflate}&dist=${dist}`)),
+  logit: (id: TestId, link: Logit["link"] = "logit") => get<Logit>(apiUrl(`/api/analyses/${id}/logit?link=${link}`)),
+  huber: (id: TestId) => get<Huber>(apiUrl(`/api/analyses/${id}/huber`)),
+  gamma: (id: TestId) => get<Gamma>(apiUrl(`/api/analyses/${id}/gamma`)),
+  ppml: (id: TestId) => get<Ppml>(apiUrl(`/api/analyses/${id}/ppml`)),
+  weighted: (id: TestId, by: string) => get<Weighted>(apiUrl(`/api/analyses/${id}/weighted?by=${encodeURIComponent(by)}`)),
+  jackknife: (id: TestId) => get<Jackknife>(apiUrl(`/api/analyses/${id}/jackknife`)),
+  tobit: (id: TestId, limits: "lower" | "upper" | "both" = "lower") => get<Tobit>(apiUrl(`/api/analyses/${id}/tobit?limits=${limits}`)),
+  lag: (id: TestId, method: "gm" | "ml" = "gm") => get<SpatialLag>(apiUrl(`/api/analyses/${id}/lag?method=${method}`)),
+  iv: (id: TestId, x: number, z: string[]) => get<Iv>(apiUrl(`/api/analyses/${id}/iv?x=${x}&z=${z.map(encodeURIComponent).join(",")}`)),
+  interaction: (id: TestId, x: number, m: number) => get<Interaction>(apiUrl(`/api/analyses/${id}/interaction?x=${x}&m=${m}`)),
+  joint: (id: TestId, pick: number[]) => get<Joint>(apiUrl(`/api/analyses/${id}/joint?pick=${pick.join(",")}`)),
+  predictions: (id: TestId, x: number) => get<Predictions>(apiUrl(`/api/analyses/${id}/predictions?x=${x}`)),
+  diagnostics: (id: TestId) => get<Diagnostics>(apiUrl(`/api/analyses/${id}/diagnostics`)),
+  dispersion: (id: TestId) => get<Dispersion>(apiUrl(`/api/analyses/${id}/dispersion`)),
+  dominance: (id: TestId) => get<Dominance>(apiUrl(`/api/analyses/${id}/dominance`)),
   mixed: (id: TestId, group: string, method: MixedMethod, vc: "model" | "robust", x: number | null) =>
-    get<Mixed>(`/api/analyses/${id}/mixed?group=${encodeURIComponent(group)}&method=${method}&vc=${vc}${x === null ? "" : `&x=${x}`}`),
+    get<Mixed>(apiUrl(`/api/analyses/${id}/mixed?group=${encodeURIComponent(group)}&method=${method}&vc=${vc}${x === null ? "" : `&x=${x}`}`)),
   regimes: (id: TestId, group: string, vc: "classical" | "white") =>
-    get<Regimes>(`/api/analyses/${id}/regimes?group=${encodeURIComponent(group)}&vc=${vc}`),
-  gwr: (id: TestId) => get<Gwr>(`/api/analyses/${id}/gwr`),
-  residualLisa: (id: TestId) => get<Lisa & { id: TestId; model: "ols" | "poisson" }>(`/api/analyses/${id}/residual-lisa`),
-  residualCorrelogram: (id: TestId) => get<ResidualCorrelogram>(`/api/analyses/${id}/correlogram`),
-  everyUnit: (id: TestId) => send<{ job: string }>("POST", `/api/analyses/${id}/every-unit`),
-  curve: (id: TestId, choices: CurveChoices) => send<{ job: string; n_specs: number }>("POST", `/api/analyses/${id}/curve`, choices),
-  rerun: (file: Blob) => send<{ job: string }>("POST", "/api/analyses/rerun", undefined, file),
+    get<Regimes>(apiUrl(`/api/analyses/${id}/regimes?group=${encodeURIComponent(group)}&vc=${vc}`)),
+  gwr: (id: TestId) => get<Gwr>(apiUrl(`/api/analyses/${id}/gwr`)),
+  residualLisa: (id: TestId) => get<Lisa & { id: TestId; model: "ols" | "poisson" }>(apiUrl(`/api/analyses/${id}/residual-lisa`)),
+  residualCorrelogram: (id: TestId) => get<ResidualCorrelogram>(apiUrl(`/api/analyses/${id}/correlogram`)),
+  everyUnit: (id: TestId) => send<{ job: string }>("POST", apiUrl(`/api/analyses/${id}/every-unit`)),
+  curve: (id: TestId, choices: CurveChoices) => send<{ job: string; n_specs: number }>("POST", apiUrl(`/api/analyses/${id}/curve`), choices),
+  rerun: (file: Blob) => send<{ job: string }>("POST", apiUrl("/api/analyses/rerun"), undefined, file),
   // Pre-registration (src/anora/server/plan_routes.py; Plan.tsx).
-  plan: () => get<PlanView>("/api/plan"),
-  putPlan: (body: PlanBody) => send<{ plan: Plan; state: PlanState }>("PUT", "/api/plan", body),
-  sealPlan: () => send<{ event: PlanEvent; state: PlanState }>("POST", "/api/plan/seal"),
-  amendPlan: (reason: string, plan?: PlanBody) => send<{ event: PlanEvent; state: PlanState }>("POST", "/api/plan/amend", { reason, plan }),
-  runPlan: () => send<{ jobs: { plan_id: string; job: string }[]; done: string[] }>("POST", "/api/plan/run"),
+  plan: () => get<PlanView>(apiUrl("/api/plan")),
+  // base: the file_sha256 GET /api/plan gave (null: no plan then); 409 when plan.toml has changed since.
+  putPlan: (body: PlanBody, base: string | null) => send<{ plan: Plan; state: PlanState; file_sha256: string | null }>("PUT", apiUrl("/api/plan"), { ...body, base_sha256: base }),
+  sealPlan: (base: string | null) => send<{ event: PlanEvent; state: PlanState }>("POST", apiUrl("/api/plan/seal"), { base_sha256: base }),
+  amendPlan: (reason: string, base: string | null, plan?: PlanBody) => send<{ event: PlanEvent; state: PlanState }>("POST", apiUrl("/api/plan/amend"), { reason, plan, base_sha256: base }),
+  runPlan: () => send<{ jobs: { plan_id: string; job: string }[]; done: string[] }>("POST", apiUrl("/api/plan/run")),
   planText: (what: "report" | "export", format: string) => request<string>("GET", planUrl(what, format), {}, REQUEST_LIMIT_MS, true),
   // Exploration (src/anora/server/explore_routes.py; Explore.tsx).
   explore: (q: { unit: string; x: string; tfx: string; y?: string; tfy?: string; c?: string }) =>
-    get<Exploration>(`/api/explore?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`),
-  power: (s: Pick<Spec, "unit" | "x"> & Partial<Pick<Spec, "c" | "fe">>) => get<Power>(`/api/power?${new URLSearchParams({
+    get<Exploration>(apiUrl(`/api/explore?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`)),
+  power: (s: Pick<Spec, "unit" | "x"> & Partial<Pick<Spec, "c" | "fe">>) => get<Power>(apiUrl(`/api/power?${new URLSearchParams({
     unit: s.unit, x: s.x.map((v) => `${v.key}:${v.tf}`).join(","), c: (s.c ?? []).map((v) => `${v.key}:${v.tf}`).join(","), fe: s.fe ?? "",
-  })}`),
-  describe: (unit: string, keys: string[]) => get<Described>(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
-  segregation: (q: { unit: string; a: string; b: string; group?: string }) => get<Segregation>(`/api/explore/segregation?${new URLSearchParams(q)}`),
+  })}`)),
+  describe: (unit: string, keys: string[]) => get<Described>(apiUrl(`/api/explore/describe?${new URLSearchParams({ unit, keys: keys.join(",") })}`)),
+  segregation: (q: { unit: string; a: string; b: string; group?: string }) => get<Segregation>(apiUrl(`/api/explore/segregation?${new URLSearchParams(q)}`)),
   neighbours: (unit: string, weights: "contig" | "knn" | "dist", k = 6) =>
-    get<Neighbours>(`/api/explore/weights?${new URLSearchParams({ unit, weights, k: String(k) })}`),
+    get<Neighbours>(apiUrl(`/api/explore/weights?${new URLSearchParams({ unit, weights, k: String(k) })}`)),
   oaxaca: (q: { unit: string; y: string; by: string; x: string[] }) =>
-    get<Oaxaca>(`/api/explore/oaxaca?${new URLSearchParams({ unit: q.unit, y: q.y, by: q.by, x: q.x.join(",") })}`),
+    get<Oaxaca>(apiUrl(`/api/explore/oaxaca?${new URLSearchParams({ unit: q.unit, y: q.y, by: q.by, x: q.x.join(",") })}`)),
   clusters: (unit: string, keys: string[], k?: number, method: ClusterMethod = "ward", minSize = 1) =>
-    get<WardClusters>(`/api/explore/clusters?${new URLSearchParams({ unit, keys: keys.join(","), method, min_size: String(minSize), ...(k ? { k: String(k) } : {}) })}`),
-  scale: (unit: string, keys: string[]) => get<Scale>(`/api/explore/scale?${new URLSearchParams({ unit, keys: keys.join(",") })}`),
-  correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`),
-  byGroup: (q: { unit: string; x: string; tf: string; group: string }) => get<ByGroup>(`/api/explore/bygroup?${new URLSearchParams(q)}`),
-  inequality: (q: { unit: string; x: string; tf: string; w?: string; group?: string }) => get<Inequality>(`/api/explore/inequality?${new URLSearchParams(q)}`),
-  rates: (q: { unit: string; x: string; per: string }) => get<Rates>(`/api/explore/rates?${new URLSearchParams(q)}`),
-  correlogram: (q: { unit: string; x: string; tf: string }) => get<Correlogram>(`/api/explore/correlogram?${new URLSearchParams(q)}`),
-  lisa: (q: { unit: string; x: string; tf: string; stat: LisaStat; weights: "contig" | "knn" | "dist"; k: string; y?: string; ty?: string; per?: string }) => get<Lisa>(`/api/lisa?${new URLSearchParams(q)}`),
+    get<WardClusters>(apiUrl(`/api/explore/clusters?${new URLSearchParams({ unit, keys: keys.join(","), method, min_size: String(minSize), ...(k ? { k: String(k) } : {}) })}`)),
+  scale: (unit: string, keys: string[]) => get<Scale>(apiUrl(`/api/explore/scale?${new URLSearchParams({ unit, keys: keys.join(",") })}`)),
+  correlations: (unit: string, keys: string[], method: "pearson" | "spearman" = "pearson") => get<CorrMatrix>(apiUrl(`/api/explore/correlations?${new URLSearchParams({ unit, keys: keys.join(","), method })}`)),
+  byGroup: (q: { unit: string; x: string; tf: string; group: string }) => get<ByGroup>(apiUrl(`/api/explore/bygroup?${new URLSearchParams(q)}`)),
+  inequality: (q: { unit: string; x: string; tf: string; w?: string; group?: string }) => get<Inequality>(apiUrl(`/api/explore/inequality?${new URLSearchParams(q)}`)),
+  rates: (q: { unit: string; x: string; per: string }) => get<Rates>(apiUrl(`/api/explore/rates?${new URLSearchParams(q)}`)),
+  correlogram: (q: { unit: string; x: string; tf: string }) => get<Correlogram>(apiUrl(`/api/explore/correlogram?${new URLSearchParams(q)}`)),
+  lisa: (q: { unit: string; x: string; tf: string; stat: LisaStat; weights: "contig" | "knn" | "dist"; k: string; y?: string; ty?: string; per?: string }) => get<Lisa>(apiUrl(`/api/lisa?${new URLSearchParams(q)}`)),
   // The co-author review sheet (src/anora/server/review_routes.py; Log.tsx).
   review: (ref: string) => get<{ md: string; diverged: number | null; chain_ok: boolean; added: number; verdicts: number }>(
-    `/api/review?git=${encodeURIComponent(ref)}`),
+    apiUrl(`/api/review?git=${encodeURIComponent(ref)}`)),
   // Referee rounds (src/anora/server/rounds_routes.py; Rounds.tsx).
-  rounds: () => get<Rounds>("/api/rounds"),
-  openRound: (title: string) => send<RoundEvent>("POST", "/api/rounds", { title }),
-  closeRound: () => send<RoundEvent>("POST", "/api/rounds/close"),
-  addRequest: (text: string) => send<RoundEvent>("POST", "/api/rounds/requests", { text }),
+  rounds: () => get<Rounds>(apiUrl("/api/rounds")),
+  openRound: (title: string) => send<RoundEvent>("POST", apiUrl("/api/rounds"), { title }),
+  closeRound: () => send<RoundEvent>("POST", apiUrl("/api/rounds/close")),
+  addRequest: (text: string) => send<RoundEvent>("POST", apiUrl("/api/rounds/requests"), { text }),
   answerRequest: (rid: string, tests: TestId[], note: string) =>
-    send<RoundEvent>("POST", `/api/rounds/requests/${encodeURIComponent(rid)}/answer`, { tests, note }),
-  roundsReport: (format: "md" | "tex") => request<string>("GET", `/api/rounds/report?format=${format}`, {}, REQUEST_LIMIT_MS, true),
+    send<RoundEvent>("POST", apiUrl(`/api/rounds/requests/${encodeURIComponent(rid)}/answer`), { tests, note }),
+  roundsReport: (format: "md" | "tex") => request<string>("GET", apiUrl(`/api/rounds/report?format=${format}`), {}, REQUEST_LIMIT_MS, true),
   // The replication package (src/anora/server/export_routes.py; Export.tsx).
-  manifest: () => get<Manifest>("/api/export/manifest"),
-  exportPackage: () => send<Exported>("POST", "/api/export"),
+  manifest: () => get<Manifest>(apiUrl("/api/export/manifest")),
+  exportPackage: () => send<Exported>("POST", apiUrl("/api/export")),
 };
 
 export type LogFormat = "csv" | "md" | "json";
@@ -416,16 +462,16 @@ export type AdjustMethod = "holm" | "bonferroni" | "by";
 /** GET /api/analyses/adjust: Holm, Bonferroni or Benjamini-Yekutieli over the log's BH family, per test and term. */
 export interface Adjusted { method: AdjustMethod; name: string; m: number; adjusted: Record<string, (number | null)[]> }
 /** The whole log as a download (GET /api/analyses/export.{f}): a link, not a fetch. */
-export const logExportUrl = (f: LogFormat) => `/api/analyses/export.${f}`;
+export const logExportUrl = (f: LogFormat) => apiUrl(`/api/analyses/export.${f}`);
 
 /** A test's generated Stata, R or Python (GET /api/analyses/{id}/code/{lang}); download=1 saves it as a file. */
 export function codeUrl(id: TestId, lang: Lang, download = false): string {
-  return `/api/analyses/${id}/code/${lang}${download ? "?download=1" : ""}`;
+  return apiUrl(`/api/analyses/${id}/code/${lang}${download ? "?download=1" : ""}`);
 }
 
 /** The pre-analysis plan as a report or export file (GET /api/plan/{what}?format=), for a link. */
 export function planUrl(what: "report" | "export", format: string): string {
-  return `/api/plan/${what}?format=${format}`;
+  return apiUrl(`/api/plan/${what}?format=${format}`);
 }
 
 /** Ask after a job until it is done or failed (or `stop()` says the page no longer waits). */
@@ -435,7 +481,7 @@ export async function pollJob(id: string, onTick: (j: Job) => void, stop: () => 
     const j = await api.job(id);
     if (stop()) return null;
     onTick(j);
-    if (j.state === "done" || j.state === "failed") return j;
+    if (j.state !== "queued" && j.state !== "running" && j.state !== "waiting") return j;
     await new Promise((r) => setTimeout(r, 600));
   }
 }
@@ -450,6 +496,8 @@ export interface CjUnit { key: string; name: string; plural: string; n: number; 
 export interface CjVariable {
   key: string; label: string; group: string; count: boolean; rate: boolean; good: boolean | null;
   layer: string | null; units: string[]; caveat: string;
+  /** Its dataset is retired (decision 5): left out of the pickers, still in logged tests. */
+  retired?: boolean;
 }
 export interface Variables {
   units: CjUnit[]; variables: CjVariable[]; groups: Record<string, string[]>; fe_at: Record<string, string[]>;
@@ -476,7 +524,7 @@ export interface Frag {
 }
 export interface Moran { I: Num; EI: Num; z: Num; p: Num; method: string; w: string; iso?: number }
 export interface RunResult {
-  id: TestId; lang: Lang; program: string | null; ran: string; tolerance: number; ok: boolean; error?: string;
+  id: TestId; lang: Lang; program: string | { name: string; version: string | null; edition: string | null } | null; ran: string; tolerance: number; ok: boolean; error?: string;
   log_tail?: string; worst?: Num; problems?: string[]; n?: number; want_n?: number; seconds?: number;
   terms?: { name: string; label: string; b: Num; se: Num; got_b: Num; got_se: Num; rel_b: Num; rel_se: Num }[];
 }
@@ -649,7 +697,7 @@ export interface Lisa {
   k?: number;
   perms?: number; seed?: number; global_I?: number | null; global_C?: number | null; alpha: number; adjust: "fdr" | "bonferroni" | "none"; counts: Partial<Record<LisaCluster, number>>; rows: LisaRow[]; note: string;
 }
-export interface PlanView { plan: Plan | null; state: PlanState; pending: string[]; done: string[] }
+export interface PlanView { plan: Plan | null; state: PlanState; pending: string[]; done: string[]; file_sha256: string | null }
 export interface PlanEvent { event: string; ts: string; by: string; hash: string; plan_sha256: string; n_planned: number }
 export interface Flag { key: string; severity: "warning" | "note"; term: string; text: string }
 export interface LmTest { stat: Num; df: number; p: Num }
@@ -948,7 +996,7 @@ export interface Diagnostics {
   cond: number | null;
 }
 export type LmSet = Record<"lm_error" | "lm_lag" | "rlm_error" | "rlm_lag" | "sarma", LmTest>
-export interface Residuals { unit: string; level: number | null; n: number; ids: string[]; y: Num[]; fitted: Num[]; resid: Num[]; std: Num[] }
+export interface Residuals { unit: string; level: number | null; n: number; ids: string[]; y: Num[]; fitted: Num[]; resid: Num[]; std: Num[]; what: string }
 export interface EveryRow {
   unit: string; name: string; level: number | null; id: TestId | null; as_tested: boolean; skipped: string | null;
   error?: string; n?: number; dropped?: number; few?: boolean; terms?: { key: string; tf: string; b: Num; p: Num }[];
@@ -974,8 +1022,10 @@ export interface Analyses {
   chain?: { ok: boolean | null; report: string[]; last: string | null } | null;
 }
 export interface Job {
-  id: string; kind: string; state: "queued" | "running" | "done" | "failed";
+  id: string; kind: string; state: "queued" | "running" | "done" | "failed" | "waiting" | "stopped" | "cancelled";
   result: unknown; error: string | null; seconds: number | null; ahead: number;
+  /** Checkpoints and Resume (resumeApi.ts): a test or a run starts again from its beginning when resumed. */
+  restarts?: boolean;
 }
 export interface Tools {
   stata: { found: boolean; path: string | null; looked: string[] };

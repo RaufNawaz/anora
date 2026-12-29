@@ -91,6 +91,35 @@ def test_units_are_kept_and_served(client):
     assert r.status_code == 409 and "data changed" in r.json()["detail"]
 
 
+def test_units_refitted_on_demand_leave_the_log_alone(client):
+    """The map's residuals toggle (PLAN_1_0 0.2) reads GET /units: from analyses/units/<id>.json, else refitted from the
+    logged spec, and never by changing the log."""
+    root, c = client
+    i = run(c)
+    log = root / "analyses" / "log.jsonl"
+    before = log.read_bytes()
+    (root / "analyses" / "units" / f"{i}.json").unlink()
+    u = c.get(f"/api/analyses/{i}/units").json()
+    assert u["n"] == len(u["std"]) == 36 and log.read_bytes() == before
+    assert c.get(f"/api/analyses/{i}/units").json()["std"] == u["std"] and log.read_bytes() == before
+
+
+def test_units_say_what_their_residual_is(client):
+    """The residual map's legend reads `what` from GET /units: observed minus fitted for OLS; for Poisson, the Pearson
+    residual the route serves, (observed - fitted) / sqrt(fitted) (the audit's finding: it said observed minus fitted
+    for every model)."""
+    _, c = client
+    u = c.get(f"/api/analyses/{run(c)}/units").json()
+    assert u["what"] == "observed minus fitted" and np.allclose(np.array(u["y"]) - u["fitted"], u["resid"])
+    pois = sp.spec(model="poisson", se="robust", y={"key": "n_shrines", "tf": "none"},
+                   x=[{"key": "lights", "tf": "none", "sign": "+"}], c=[])
+    i = done(c, c.post("/api/conjectures", headers=W, json=pois))["id"]
+    u = c.get(f"/api/analyses/{i}/units").json()
+    y, f = np.array(u["y"]), np.array(u["fitted"])
+    assert np.allclose((y - f) / np.sqrt(f), u["resid"]) and not np.allclose(y - f, u["resid"])
+    assert u["what"] == "Pearson residuals, (observed − fitted) / √fitted"
+
+
 def test_log_adjust_over_the_bh_family(client):
     from statsmodels.stats.multitest import multipletests
     root, c = client
@@ -189,7 +218,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert all(a["w"] <= b["w"] < 1 for a, b in zip(hu["low"], hu["low"][1:], strict=False))
     r = c.post("/api/conjectures", headers=W, json=sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[]))
     j = wait(c, r.json()["job"])["result"]["id"]
-    body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+    body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     # an instrument is named by the query, not the test: a blinded outcome cannot come in that way
     assert c.get(f"/api/analyses/{j}/iv?x=0&z=lights").status_code == 200
@@ -1008,6 +1037,13 @@ def test_flags_on_crafted_entries(base):
     assert got["one_unit"].endswith(", District 01, decides it: without it the estimate is no longer "
                                     "distinguishable from zero.")
     assert got["big_move"] == (f"Without Province 1 the estimate moves from {fl.fn(b[1])} to {fl.fn(3 * b[1])} (+200%).")
+    # One other check moves it too ("1 other check moves it", the audit's "1 other check move it"); two, "move".
+    for n, verb in ((1, "1 other check moves it"), (2, "2 other checks move it")):
+        g = copy.deepcopy(f)
+        g["frag"]["lopo"] += [{"id": f"Q{i}", "name": f"Q{i}", "nDrop": 12, "fit": {**half, "b": [b[0], 2 * b[1], b[2]]}}
+                              for i in range(n)]
+        text = {x["key"]: x["text"] for x in fl.flags(g, ctx)}["big_move"]
+        assert text.endswith(f"(+200%); {verb} by more than half as well."), text
     assert got["leverage"] == "District 00 has leverage 0.60, against an average of 0.080: the fit leans on it."
     assert fl.flags({**e, "error": "failed"}) == []
     # An entry the viewer logged: its Lahore row.
@@ -1749,3 +1785,65 @@ def test_logit_leaves_out_groups_whose_outcome_never_varies(built):
     m = sm.Logit(y[keep], Xk).fit(disp=0, cov_type="HC0")
     assert r["dropped"] == int((~keep).sum()) and r["n"] == int(keep.sum())
     assert r["terms"][0]["b"] == pytest.approx(m.params[1], rel=1e-7)
+
+
+# ---- the p rule for on-demand checks (decision 2) ----------------------------------------------------
+
+def _ps(v, inside=False):
+    """Every value under a p key of a check's answer, in order."""
+    if isinstance(v, dict):
+        return [x for k, y in v.items() if k != "p_rule" for x in _ps(y, inside or more.is_p_key(k))]
+    if isinstance(v, list):
+        return [x for y in v for x in _ps(y, inside)]
+    return [v] if inside and (v is None or isinstance(v, (int, float))) else []
+
+
+def test_the_p_rule_rests_on_the_fit_not_on_the_checks_own_df():
+    ctx = type("C", (), {"min_df": 10})()
+    out = {"id": 1, "n": 36, "bp": {"stat": 2.0, "df": 1, "p": 0.157}, "jb": {"stat": 1.0, "df": 2, "p": 0.6},
+           "terms": [{"b": 1.0, "p": 0.02, "p_lr": 0.3, "pK": [0.1, None]}], "p_note": "text", "pseudo_r2": 0.2}
+    plain = {"n": 36, "k": 2, "G": None}
+    assert more.withhold_p(ctx, out, "diagnostics_of", plain) is out       # 34 residual df: a χ²(1) keeps its p
+    few = more.withhold_p(ctx, out, "diagnostics_of", {"n": 36, "k": 2, "G": 3})
+    assert _ps(few) == [None] * 6 and few["pseudo_r2"] == 0.2 and few["p_note"] == "text" and few["bp"]["stat"] == 2.0
+    r = few["p_rule"]
+    assert (r["df"], r["min_df"], r["withheld"]) == (2, 10, True) and "3 clusters" in r["text"]
+    assert out["bp"]["p"] == 0.157                                       # the check's own answer is not changed
+    assert r["values"] == [[["bp", "p"], 0.157], [["jb", "p"], 0.6], [["terms", 0, "p"], 0.02],
+                           [["terms", 0, "p_lr"], 0.3], [["terms", 0, "pK", 0], 0.1]]
+    assert more.withhold_p(ctx, out, "diagnostics_of", {"n": 8, "k": 2, "G": None})["p_rule"]["df"] == 6
+    # The note says what the headline does: it withholds its own p on n - k only; G - 1 short, it shows it, flagged.
+    assert "shown, flagged as resting on few clusters" in r["text"] and "withheld below" not in r["text"]
+    nk = more.withhold_p(ctx, out, "diagnostics_of", {"n": 8, "k": 2, "G": None})["p_rule"]["text"]
+    assert "as the test's own p is withheld below 10" in nk and "few clusters" not in nk
+    # Clustered with enough clusters but few n - k: the headline withholds, so the check does too.
+    both = more.withhold_p(ctx, out, "diagnostics_of", {"n": 12, "k": 5, "G": 12})["p_rule"]
+    assert (both["df"], both["withheld"]) == (7, True) and "12 units less 5" in both["text"]
+    assert "withheld below 10" in both["text"]
+    # Two fits (compare): the fewer df decide.
+    assert more.withhold_p(ctx, out, "compare_of", plain, {"n": 9, "k": 2, "G": None})["p_rule"]["df"] == 7
+    # A p that is a rank among permutations or sign patterns has no t, F or χ² reference: shown, with why.
+    wb = more.withhold_p(ctx, {"p": 0.25, "G": 3}, "wildboot_of", {"n": 36, "k": 2, "G": 3})
+    assert wb["p"] == 0.25 and wb["p_rule"]["withheld"] is False and "rank" in wb["p_rule"]["text"]
+    assert more.withhold_p(ctx, {"p": None}, "diagnostics_of", {"n": 5, "k": 2, "G": None}) == {"p": None}
+
+
+def test_checks_withhold_p_below_10_residual_df_of_the_fit_and_log_nothing(client):
+    root, c = client
+    plain = run(c)
+    d = c.get(f"/api/analyses/{plain}/diagnostics").json()
+    assert "p_rule" not in d and d["bp"]["p"] is not None                 # 34 residual df
+    i = run(c, se=f"cl_{sp.TOP_KEY}")                                     # 3 provinces: G - 1 = 2
+    lines = len(read_log(root))
+    d = c.get(f"/api/analyses/{i}/diagnostics").json()
+    assert d["p_rule"]["withheld"] and d["p_rule"]["df"] == 2 and d["bp"]["p"] is None and d["jb"]["p"] is None
+    e = next(x for x in read_log(root) if x["id"] == i)
+    assert e["n"] - e["k"] >= 10 and not e["few"]                         # the headline shows its own p
+    assert "withheld below" not in d["p_rule"]["text"] and "shown, flagged" in d["p_rule"]["text"]
+    assert all(p is None for p in _ps(d))
+    assert {tuple(p): v for p, v in d["p_rule"]["values"]}[("bp", "p")] == pytest.approx(
+        c.get(f"/api/analyses/{plain}/diagnostics").json()["bp"]["p"])   # the same units and fit: shown anyway, the same p
+    assert d["bp"]["stat"] is not None and d["terms"][0]["vif"] is not None    # only p is withheld
+    wb = c.get(f"/api/analyses/{i}/wildboot").json()
+    assert wb["p"] is not None and wb["p_rule"]["withheld"] is False
+    assert len(read_log(root)) == lines                                   # nothing logged

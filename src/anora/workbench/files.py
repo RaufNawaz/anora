@@ -3,7 +3,7 @@ created, written, renamed or deleted.
 
     tree(project_dir)                                   [{path, kind: "file"|"dir", writable, size}]
     read(project_dir, rel)                              {path, text, sha256, writable, unit}
-    write(project_dir, rel, text, base_sha256=None)     {path, sha256}; refused when base_sha256 is not the file's now
+    write(project_dir, rel, text, base_sha256)          {path, sha256}; refused when base_sha256 is not the file's now
     create(project_dir, rel, unit) / rename(...) / delete(...)
 
 `rel` is a POSIX path relative to the project folder; anything that resolves outside it (`..`, an absolute path, a
@@ -12,14 +12,21 @@ blinded values), dot-folders, analyses/units/ (each test's per-unit values) and 
 checks/, which may hold blinded values too; nor, while the plan blinds a variable of its test, a conjecture file
 holding the test's data inline. What is listed is decided on the path as the file system spells it. A file's bytes are kept as written (no line-ending change), so its
 SHA-256 is that of the text read back.
+
+Every write names the version it read: base_sha256 is the file's SHA-256 as read (None: there was no file), and
+Conflict, nothing written, when the file differs now (another tab, an edit on disk, a run's table lines). The check
+is made again with the write under a lock, as a rename's and a delete's are, so two of the server's threads writing
+from one base cannot both write (as analysis.prereg.replace_plan and paper/labels.replace do).
 """
 from __future__ import annotations
 
 import hashlib
 import os
 import re
+import threading
 from pathlib import Path, PurePosixPath
 
+from anora import project as proj
 from anora.workbench import EXT, Blinded, Conflict, NotFound, WorkbenchError, need_language
 
 TEXT = {".do", ".ado", ".r", ".py", ".md", ".tex", ".bib", ".txt", ".toml", ".tsv", ".csv", ".json", ".jsonl", ".yml",
@@ -28,6 +35,8 @@ DOTFILES = {".gitignore", ".gitattributes"}
 SKIP = {"build", "node_modules", "__pycache__"}
 MAX_BYTES = 2_000_000          # a larger file is not opened in the editor
 _UNIT = re.compile(r"^\s*(?:\*|#)\s*anora: table (\S+)\s*$", re.MULTILINE)
+# A check of what is on disk and the change it guards, as one step for this process (the server's threads).
+_WRITING = threading.Lock()
 
 
 def sha256(data: bytes) -> str:
@@ -146,17 +155,23 @@ def _code_file(project_dir, rel: str) -> Path:
     return path
 
 
-def write(project_dir, rel: str, text: str, base_sha256: str | None = None) -> dict:
-    """Write a file under code/ (folders made as needed): {path, sha256}. Conflict when base_sha256 is given and the
-    file on disk is no longer that version."""
+def write(project_dir, rel: str, text: str, base_sha256: str | None) -> dict:
+    """Write a file under code/ (folders made as needed) over the version read: {path, sha256}. base_sha256 is the
+    file's SHA-256 as read, None when there was no file; Conflict, nothing written, when the file on disk is not
+    that version now."""
     path = _code_file(project_dir, rel)
     if not isinstance(text, str):
         raise WorkbenchError("text must be a string")
-    if base_sha256 is not None and path.is_file() and sha256(path.read_bytes()) != base_sha256:
-        raise Conflict(f"{rel} changed on disk since it was opened; open it again to see the change")
+    if base_sha256 is not None and not isinstance(base_sha256, str):
+        raise WorkbenchError("base_sha256 is the file's sha256 as text, or null")
     data = text.encode("utf-8")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    with _WRITING:
+        now = sha256(path.read_bytes()) if path.is_file() else None
+        if now != base_sha256:
+            raise Conflict(f"{rel} is no longer on disk (renamed or deleted since it was opened)" if now is None else
+                           f"{rel} is on disk now (made since it was opened here); open it to see it" if base_sha256
+                           is None else f"{rel} changed on disk since it was opened; open it again to see the change")
+        proj.write_bytes(path, data)        # whole or not at all: a full disk never leaves the script cut short
     return {"path": rel, "sha256": sha256(data)}
 
 
@@ -173,7 +188,7 @@ def create(project_dir, rel: str, unit: str | None) -> dict:
         if not rel.endswith(EXT[lang]):
             raise WorkbenchError(f"{rel}: a {lang} file ends in {EXT[lang]}")
         text = table.block(project_dir, rel, unit, lang) + "\n"
-    write(project_dir, rel, text)
+    write(project_dir, rel, text, None)
     return read(project_dir, rel)
 
 
@@ -181,13 +196,14 @@ def rename(project_dir, src: str, dst: str) -> dict:
     """Move a file under code/ to dst (Conflict when dst exists); the variables it owns follow it. {path}."""
     from anora.workbench import variables
     a, b = _code_file(project_dir, src), _code_file(project_dir, dst)
-    if not a.is_file():
-        raise NotFound(f"no file {src}")
-    if b.exists():
-        raise Conflict(f"{dst} exists")
-    b.parent.mkdir(parents=True, exist_ok=True)
-    os.replace(a, b)
-    variables.moved(project_dir, src, dst)
+    with _WRITING:                          # os.replace would write over a dst made after the check
+        if not a.is_file():
+            raise NotFound(f"no file {src}")
+        if b.exists():
+            raise Conflict(f"{dst} exists")
+        b.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(a, b)
+        variables.moved(project_dir, src, dst)
     return {"path": dst}
 
 
@@ -195,9 +211,10 @@ def delete(project_dir, rel: str) -> None:
     """Delete a file under code/; Conflict while it owns kept variables (they would lose what makes them)."""
     from anora.workbench import variables
     path = _code_file(project_dir, rel)
-    if not path.is_file():
-        raise NotFound(f"no file {rel}")
-    owned = variables.owned_by(project_dir, rel)
-    if owned:
-        raise Conflict(f"{rel} makes the kept variable(s) {', '.join(owned)}; it is what rebuilds them")
-    path.unlink()
+    with _WRITING:
+        if not path.is_file():
+            raise NotFound(f"no file {rel}")
+        owned = variables.owned_by(project_dir, rel)
+        if owned:
+            raise Conflict(f"{rel} makes the kept variable(s) {', '.join(owned)}; it is what rebuilds them")
+        path.unlink()

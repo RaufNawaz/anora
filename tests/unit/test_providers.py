@@ -591,6 +591,24 @@ def test_local_reads_shapefiles_with_parent_by_containment_and_reprojection(tmp_
     assert {p.suffix for p in (s.path for s in bs.sources)} >= {".shp", ".shx", ".dbf", ".prj"}
 
 
+def test_local_names_the_study_after_no_single_row(tmp_path):
+    """No country name given: a level 0 of one row gives its name; a level 0 of several rows (provinces) gives the
+    code the study was asked for, never the first row's name (the audit's "Dehepal" for provinces XSM1 and XSM3)."""
+    prov, dist = plain_levels()
+    prov.to_file(tmp_path / "prov.gpkg")
+    dist.to_file(tmp_path / "dist.gpkg")
+    levels = [LocalLevel(tmp_path / "prov.gpkg", "code", "label", name="province"),
+              LocalLevel(tmp_path / "dist.gpkg", "dcode", "dname", parent_column="pcode", name="district")]
+    assert LocalProvider(levels=levels).fetch("TWO").country_name == "TWO"
+    assert LocalProvider(levels=levels, country_name="Twoland").fetch("TWO").country_name == "Twoland"
+    one = gpd.GeoDataFrame({"iso": ["TWO"], "nm": ["Twoland"]}, geometry=[box(0, 0, 4, 2)], crs=4326)
+    one.to_file(tmp_path / "country.gpkg")
+    assert LocalProvider(levels=[LocalLevel(tmp_path / "country.gpkg", "iso", "nm", name="country"),
+                                 LocalLevel(tmp_path / "prov.gpkg", "code", "label",
+                                            parent_column=PARENT_BY_CONTAINMENT, name="province")]
+                         ).fetch("TWO").country_name == "Twoland"
+
+
 def test_local_containment_with_no_parent_is_an_error(tmp_path):
     prov, dist = plain_levels()
     dist.loc[2, "geometry"] = box(10, 10, 11, 11)          # outside every province

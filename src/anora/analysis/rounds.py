@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 
 from anora import project as proj
-from anora.analysis.log import LOG, _is_v2, _raw, append_event, read_log
+from anora.analysis.log import LOG, _is_v2, _raw, aliases, along, append_event, read_log
 from anora.stats.run import bh
 
 EVENTS = ("round-opened", "round-request", "round-answer", "round-closed")
@@ -50,16 +50,24 @@ def state(project_dir) -> dict:
     by}]}]}], open: the open round's id or None}, from the log alone."""
     rounds: dict[str, dict] = {}
     reqs: dict[str, dict] = {}
-    current = None
-    for o in _lines(project_dir):
+    lines = _lines(project_dir)
+    alias = aliases(lines)
+
+    def step(cur, o):
         ev = o.get("event") if o.get("type") == "event" else None
         if ev == "round-opened":
-            current = o["round"]
+            return o["round"]
+        # Closing an older round leaves the open one.
+        return None if ev == "round-closed" and cur == o.get("round") else cur
+    # The open round along each line's own ancestry: a merged branch's test never joins the other side's round.
+    opened = along(lines, step)
+    for o, current in zip(lines, opened, strict=True):
+        ev = o.get("event") if o.get("type") == "event" else None
+        if ev == "round-opened":
             rounds[current] = {"id": current, "title": o.get("title", ""), "opened": o["ts"], "by": o["by"],
                                "closed": None, "tests": [], "requests": []}
         elif ev == "round-closed" and o.get("round") in rounds:
             rounds[o["round"]]["closed"] = o["ts"]
-            current = None if current == o["round"] else current  # closing an older round leaves the open one
         elif ev == "round-request" and o.get("round") in rounds:
             q = {"id": o["request"], "text": o.get("text", ""), "ts": o["ts"], "by": o["by"], "answers": []}
             rounds[o["round"]]["requests"].append(q)
@@ -69,8 +77,8 @@ def state(project_dir) -> dict:
                                                   "ts": o["ts"], "by": o["by"]})
         # A test logged while a round is open belongs to that round's family.
         elif o.get("type", "test") == "test" and current is not None:
-            rounds[current]["tests"].append(o.get("id"))
-    return {"rounds": list(rounds.values()), "open": current}
+            rounds[current]["tests"].append(alias.get(o.get("hash"), o.get("id")))
+    return {"rounds": list(rounds.values()), "open": opened[-1] if opened else None}
 
 
 def _round(st: dict, rid: str | None) -> dict:

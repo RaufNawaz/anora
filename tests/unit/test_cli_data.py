@@ -119,3 +119,50 @@ def test_bad_verdicts_and_arguments_exit_2(folder, capsys, tmp_path):
 def test_data_list_without_datasets(folder, capsys):
     code, out, _ = run(capsys, "data", "list", "--project", str(folder))
     assert code == 0 and "No datasets yet" in out
+
+
+def _files(root):
+    return {f.relative_to(root).as_posix(): f.read_bytes() for f in sorted(root.rglob("*"))
+            if f.is_file() and f.name != "log.lock"}
+
+
+def test_discard_restore_and_retire(folder, capsys, tmp_path):
+    # Decision 5: `anora data discard` moves an unused import to build/discarded/<date>/ (sources.tsv's line and the
+    # build record with it), `anora data restore` puts every file back byte-identical; once a logged test used it,
+    # discard is refused naming the test and `anora data retire` keeps it, the log still verifying.
+    from anora.analysis.log import append, data_id_full
+    rows = [r for r in ROWS if r[0] != "East Lowr"]
+    assert add(capsys, folder, pop_csv(tmp_path / "pop.csv", rows))[0] == 0
+    before = _files(folder)
+    assert '"dataset:pop"' in before["build/graph.json"].decode() and b"dataset:pop\t" in before["sources.tsv"]
+    code, out, err = run(capsys, "data", "discard", "pop", "--project", str(folder))
+    assert code == 0, out + err
+    assert "Discarded pop: 5 files moved to build/discarded/" in out and "anora data restore pop" in out
+    assert not (folder / "recipes" / "pop.toml").exists() and b"dataset:pop" not in (folder / "sources.tsv").read_bytes()
+    assert '"dataset:pop"' not in (folder / "build" / "graph.json").read_text(encoding="utf-8")
+    code, out, _ = run(capsys, "rebuild", "--plan", "--project", str(folder))
+    assert code == 0 and "dataset:pop" not in out
+    code, out, _ = run(capsys, "data", "list", "--project", str(folder))
+    assert "Discarded (`anora data restore KEY` puts one back): pop" in out
+    kept = next((folder / "build" / "discarded").glob("*/pop/manifest.json")).parent.relative_to(folder).as_posix()
+    code, out, err = run(capsys, "data", "restore", "pop", "--folder", "build/discarded/x/pop", "--project", str(folder))
+    assert code == 2 and "no discarded dataset pop in build/discarded/x/pop" in err
+    code, out, err = run(capsys, "data", "restore", "pop", "--folder", kept, "--project", str(folder))
+    assert code == 0 and "Put back pop: 5 files" in out, out + err
+    assert _files(folder) == before
+    code, _, err = run(capsys, "data", "retire", "pop", "--project", str(folder))
+    assert code == 2 and "discard it instead" in err
+
+    full = data_id_full(folder, ["pop"])
+    append(folder, {"id": "t-1", "spec": {"y": {"key": "pop", "tf": "none"}, "x": [], "c": []},
+                    "dataId": full[:14], "dataIdFull": full})
+    code, out, err = run(capsys, "data", "discard", "pop", "--project", str(folder))
+    assert code == 2 and "logged test t-1 used it" in err and "anora data retire pop" in err
+    code, out, err = run(capsys, "data", "retire", "pop", "--project", str(folder))
+    assert code == 0 and "Retired pop: hidden from the pickers" in out, out + err
+    code, out, _ = run(capsys, "data", "list", "--project", str(folder))
+    assert "layer written; retired" in out
+    assert run(capsys, "log", "verify", "--project", str(folder))[0] == 0
+    code, out, _ = run(capsys, "data", "restore", "pop", "--project", str(folder))
+    assert code == 0 and "Un-retired pop" in out
+    assert not (folder / "recipes" / "retired.tsv").exists()

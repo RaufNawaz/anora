@@ -7,6 +7,10 @@
                                 per distinct key (and parent) in the file; `how` is exact_code,
                                 exact_name, confirmed, rejected, unmatched or ambiguous; `by` the author
                                 (anora.author) who decided it ("" in a file written before it existed)
+    matches/<key>.parents.json  a person's parent mappings (decision 18): [{source_parent, unit_id, rows,
+                                decided, by}], each one keystroke: the file's parent value (as "West")
+                                stands for that unit one level up for the source keys in `rows` (the
+                                rows it turned exact, listed before it was made); absent when none
     checks/<key>.csv            the import's checks, in the frame checks' format
     build/layers/<key>.parquet  unit_id and the value columns, one row per matched unit; written only
                                 when no check FAILs (and removed when one does)
@@ -21,13 +25,15 @@ level and every hexagon (anora.ingest.layers). `replay` dispatches on the kind. 
 file; its options are in [bridged].
 `replay` re-imports from a recipe and its saved matches; a key the matches file does not list is a
 FAIL ("new key"), so a rebuild never matches anything a person has not seen. `set_verdict` records a
-person's confirmation or rejection of one row. A rejected row is the explicit exclusion: its values
+person's confirmation or rejection of one row; `map_parent` maps one parent value for the rows it
+turns exact (`parent_proposals` lists them first), and the mapping is replayed with the verdicts. A rejected row is the explicit exclusion: its values
 are not used and it is listed in the checks. Two source rows landing on one unit is a FAIL; nothing is
 ever summed or averaged.
 """
 from __future__ import annotations
 
 import csv
+import json
 import os
 import tomllib
 from collections import Counter
@@ -43,9 +49,12 @@ from anora.author import author
 from anora.frame.checks import FAIL, PASS, _listed, _n, _row, any_failed, read_checks, write_checks
 from anora.ingest import match as m
 from anora.ingest.table import (
+    DEFAULT_DIALECT,
+    Dialect,
     IngestError,
     check_key,
     detect_format,
+    dialect_of,
     key_strings,
     numeric_column,
     read_table,
@@ -99,6 +108,8 @@ class Recipe:
     kind: str = "table"
     sheet: str = ""                     # an Excel sheet's name ("" for other formats)
     options: dict = field(default_factory=dict)     # the kind's own table ([points], [raster], [polygons])
+    # A CSV's encoding, separator and decimal mark (anora.ingest.table.Dialect); written only when not the default.
+    dialect: Dialect = DEFAULT_DIALECT
 
     @property
     def column_names(self) -> list[str]:
@@ -108,7 +119,8 @@ class Recipe:
     def to_toml(self) -> dict:
         """The recipe as the dict proj.toml_dumps writes; None values are left out of the file."""
         source = {"file": self.file, "sha256": self.sha256, "format": self.format, "rows": self.rows,
-                  "sheet": self.sheet or None, "kind": None if self.kind == "table" else self.kind}
+                  "sheet": self.sheet or None, "kind": None if self.kind == "table" else self.kind,
+                  **self.dialect.recipe_fields()}
         how = ({"match": {"level": self.level, "key_column": self.key_column, "by": self.by,
                           "parent_column": self.parent_column}} if self.kind == "table" else {self.kind: self.options})
         return {"source": source, **how,
@@ -149,6 +161,11 @@ def recipe_path(project: proj.Project, key: str) -> Path:
 def matches_path(project: proj.Project, key: str) -> Path:
     """matches/<key>.tsv (tracked)."""
     return project.matches_dir / f"{key}.tsv"
+
+
+def parents_path(project: proj.Project, key: str) -> Path:
+    """matches/<key>.parents.json (tracked): the dataset's parent mappings, beside its verdicts."""
+    return project.matches_dir / f"{key}.parents.json"
 
 
 def checks_path(project: proj.Project, key: str) -> Path:
@@ -204,7 +221,8 @@ def read_recipe(project: proj.Project, key: str) -> Recipe:
             raise ValueError(f"kind {kind!r} is not one of {', '.join(KINDS)}")
         common = {"key": key, "file": safe_filename(s["file"]), "sha256": str(s["sha256"]),
                   "format": str(s["format"]), "rows": int(s.get("rows", 0)), "sheet": str(s.get("sheet", "")),
-                  "kind": kind, "columns": [codebook_entry(str(c["name"]), c) for c in d.get("columns", [])]}
+                  "kind": kind, "columns": [codebook_entry(str(c["name"]), c) for c in d.get("columns", [])],
+                  "dialect": dialect_of(s.get("encoding"), s.get("delimiter"), s.get("decimal"))}
         if kind != "table":
             o = dict(d[kind])
             return Recipe(level=None, key_column=str(o.get("key_column", "")), by=str(o.get("by", "")),
@@ -247,8 +265,7 @@ def read_matches(project: proj.Project, key: str) -> dict[tuple[str, str], dict]
 def write_matches(project: proj.Project, key: str, rows: list[dict]) -> Path:
     """Write matches/<key>.tsv sorted by key and parent, so a re-run gives the same bytes (clean diffs)."""
     path = matches_path(project, key)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
+    with proj.atomic(path, newline="") as f:             # a person's verdicts: nothing rebuilds them
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
         w.writerow(MATCH_COLUMNS)
         for r in sorted(rows, key=lambda r: (r["source_key"], r["source_parent"])):
@@ -304,7 +321,8 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
         level_name = "old unit"
     pairs = _pairs(df, r)
     present = [p for p in pairs if p is not None]
-    rows = m.match_keys(lu, present, r.by, saved)
+    mapped = mapped_pairs(project, r.key) if place is None else {}
+    rows = m.match_keys(lu, present, r.by, saved, mapped)
     checks = [_row("rows_read", f"{_n(len(df), 'row')} read from {r.file}", f"SHA-256 {r.sha256}", PASS)]
 
     blank = [i + 1 for i, p in enumerate(pairs) if p is None]
@@ -315,7 +333,7 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
 
     values, bad = {}, []
     for c in r.column_names:
-        values[c], cells = numeric_column(df[c])
+        values[c], cells = numeric_column(df[c], r.dialect.decimal)
         bad += [f"{c!r} row {i} {t!r}" for i, t in cells]
     checks.append(_row("values", f"{_n(len(bad), 'cell')} not a number" + (f": {_listed(bad)}" if bad else "")
                        + (f"; left out, no number in them: {', '.join(left_out)}" if left_out else ""),
@@ -323,8 +341,10 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
                        FAIL if bad else PASS, "; ".join(bad)))
 
     how = Counter(x["how"] for x in rows)
+    via = sum(1 for x in rows if x.get("parent_map") and x["how"] == "exact_name")
     checks.append(_row("matched_exact", f"{_n(how['exact_code'] + how['exact_name'], 'key')} matched exactly "
-                       f"({how['exact_code']:,} by code, {how['exact_name']:,} by name)",
+                       f"({how['exact_code']:,} by code, {how['exact_name']:,} by name"
+                       + (f"; {via:,} by name under a parent mapped by a person" if via else "") + ")",
                        f"{_n(len(rows), 'distinct key')}; by {r.by}, {where}", PASS))
     checks.append(_row("confirmed", f"{_n(how['confirmed'], 'key')} confirmed by a person",
                        "each confirmed one by one; saved in " + project.relative(matches_path(project, r.key)), PASS))
@@ -384,18 +404,36 @@ def _import(project: proj.Project, r: Recipe, df: pd.DataFrame, saved: dict, *, 
     return ImportResult(recipe=r, rows=rows, checks=checks, layer=layer, left_out=left_out)
 
 
-def _has_number(series: pd.Series) -> bool:
+def _has_number(series: pd.Series, decimal: str = ".") -> bool:
     """True when at least one cell of the column reads as a number."""
-    v, _ = numeric_column(series)
+    v, _ = numeric_column(series, decimal)
     return bool(v.notna().any())
+
+
+def reading(project: proj.Project, key: str, path, fmt: str, encoding=None, delimiter=None, decimal=None) -> Dialect:
+    """The dialect to read a CSV in: the one asked for; when none is asked and the file is the one dataset `key`'s
+    recipe pins (a review, a re-add), the recipe's; otherwise the default. Any other format: the default, and
+    IngestError when a reading is asked for (it would be ignored)."""
+    if fmt != "csv":
+        if any(v not in (None, "") for v in (encoding, delimiter, decimal)):
+            raise IngestError(f"{Path(path).name} is {fmt}, not a CSV: an encoding, separator or decimal mark is read "
+                              f"only for a CSV")
+        return DEFAULT_DIALECT
+    if encoding is None and delimiter is None and decimal is None and recipe_path(project, key).is_file():
+        old = read_recipe(project, key)
+        if old.format == "csv" and old.sha256 == fetch.sha256_file(path):
+            return old.dialect
+    return dialect_of(encoding, delimiter, decimal)
 
 
 def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column: str, by: str,
                 parent_column: str = "", columns: list | None = None, filename: str | None = None,
-                sheet: str | None = None) -> ImportResult:
+                sheet: str | None = None, encoding: str | None = None, delimiter: str | None = None,
+                decimal: str | None = None) -> ImportResult:
     """Read `path`, pin it as dataset `key`, match it at `level` (replaying the saved verdicts) and
     write the recipe, matches, checks and, when nothing FAILs, the layer. `sheet`: an Excel sheet
-    (None: the first).
+    (None: the first). `encoding`, `delimiter`, `decimal`: a CSV's reading (`reading`; recorded in the
+    recipe when not the default).
 
     `columns`: names, or dicts {"name": ..., codebook fields}; None takes every column other than the
     key and parent columns that holds at least one number (the others are reported as left out).
@@ -408,7 +446,8 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
         raise IngestError(f"by must be 'code' or 'name', not {by!r}")
     name = safe_filename(filename or Path(path).name)
     fmt = detect_format(name)
-    df = read_table(path, fmt, name, sheet)
+    dialect = reading(project, key, path, fmt, encoding, delimiter, decimal)
+    df = read_table(path, fmt, name, sheet, dialect)
     have = [str(c) for c in df.columns]
     for what, col in (("key", key_column), ("parent", parent_column)):
         if col and col not in have:
@@ -420,7 +459,7 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
     left_out: list[str] = []
     if not given:
         rest = [c for c in have if c not in (key_column, parent_column)]
-        given = [{"name": c} for c in rest if _has_number(df[c])]
+        given = [{"name": c} for c in rest if _has_number(df[c], dialect.decimal)]
         left_out = [c for c in rest if c not in {g["name"] for g in given}]
     if not given:
         raise IngestError(f"{name}: no column other than the key holds a number; name the value columns with --columns")
@@ -433,7 +472,7 @@ def add_dataset(project: proj.Project, path, *, key: str, level: int, key_column
     src = register_source(project, key, path, name)
     r = Recipe(key=key, file=name, sha256=src.sha256, format=fmt, rows=len(df), level=int(level),
                key_column=key_column, by=by, parent_column=parent_column or "", columns=cols,
-               sheet=(sheet or sheet_names(path, name)[0]) if fmt == "xlsx" else "")
+               sheet=(sheet or sheet_names(path, name)[0]) if fmt == "xlsx" else "", dialect=dialect)
     write_recipe(project, r)
     saved = read_matches(project, key)
     res = _import(project, r, df, saved, strict=False, left_out=left_out)
@@ -468,7 +507,7 @@ def replay(project: proj.Project, key: str) -> ImportResult:
                   "lines": "lines"}[r.kind]
         return importlib.import_module(f"anora.ingest.{module}").replay(project, r)
     path = pinned(project, source_path(project, r), r.sha256, f"dataset {key}")
-    df = read_table(path, r.format, r.file, r.sheet or None)
+    df = read_table(path, r.format, r.file, r.sheet or None, r.dialect)
     return _import(project, r, df, read_matches(project, key), strict=True, left_out=[])
 
 
@@ -506,9 +545,192 @@ def set_verdict(project: proj.Project, key: str, source_key: str, unit_id: str |
     return row, sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous"))
 
 
+# --------------------------------------------------------------------------- parent mappings (decision 18)
+
+def read_parent_maps(project: proj.Project, key: str) -> list[dict]:
+    """matches/<key>.parents.json: the parent mappings, sorted by parent value and date; [] when none."""
+    path = parents_path(project, key)
+    if not path.is_file():
+        return []
+    try:
+        maps = json.loads(path.read_text(encoding="utf-8"))
+        return [{"source_parent": str(v["source_parent"]), "unit_id": str(v["unit_id"]),
+                 "rows": [str(x) for x in v["rows"]], "decided": str(v.get("decided", "")),
+                 "by": str(v.get("by", ""))} for v in maps]
+    except (ValueError, KeyError, TypeError) as e:
+        raise IngestError(f"{path} is not a valid parent-mapping file: {e!r}") from e
+
+
+def write_parent_maps(project: proj.Project, key: str, maps: list[dict]) -> Path | None:
+    """Write matches/<key>.parents.json sorted (clean diffs); remove it when no mapping is left."""
+    path = parents_path(project, key)
+    if not maps:
+        path.unlink(missing_ok=True)
+        return None
+    maps = sorted(maps, key=lambda v: (v["source_parent"], v["decided"], v["rows"]))
+    return proj.write_text(path, json.dumps(maps, ensure_ascii=False, indent=2) + "\n")
+
+
+def mapped_pairs(project: proj.Project, key: str) -> dict[tuple[str, str], str]:
+    """(source_key, source_parent) -> the unit a person mapped that parent value to, for each row a
+    mapping listed: a row the mapping did not list (a key new to the file) is not decided by it."""
+    return {(k, v["source_parent"]): v["unit_id"] for v in read_parent_maps(project, key) for k in v["rows"]}
+
+
+def _mappable(project: proj.Project, key: str) -> tuple[Recipe, m.LevelUnits]:
+    """The recipe and level units of a table matched by name with a parent column; IngestError otherwise."""
+    r = read_recipe(project, key)
+    if r.kind != "table" or r.by != "name" or not r.parent_column or not r.level:
+        raise IngestError(f"dataset {key}: only a table matched by name with a parent-name column, below "
+                          "level 0, has parent values to map")
+    return r, m.read_level_units(project, r.level)
+
+
+def parent_proposals(project: proj.Project, key: str) -> list[dict]:
+    """Each parent value of the file that names no unit one level up and still has keys to decide:
+    {source_parent, rows (its keys to decide), mapped (the unit it is mapped to, or ""), choices}. A
+    choice is a unit one level up under which at least one of those keys is an exact name, with the
+    keys a mapping to it would turn exact ("turns_exact"), most first. Nothing is recorded or guessed:
+    a person maps one value with `map_parent`; an empty `choices` has no unit to map it to."""
+    try:
+        _, lu = _mappable(project, key)
+    except IngestError:
+        return []
+    saved = read_matches(project, key)
+    mapped = {v["source_parent"]: v["unit_id"] for v in read_parent_maps(project, key)}
+    waiting: dict[str, list[str]] = {}
+    for (k, p), v in sorted(saved.items()):
+        if p and v["how"] in ("unmatched", "ambiguous") and not m.known_parent(lu, p):
+            waiting.setdefault(p, []).append(k)
+    out = []
+    for p, keys in waiting.items():
+        pids = {lu.parent_ids.get(u, "") for k in keys for u in lu.by_name.get(m.normalise(k), [])} - {""}
+        if p in mapped:
+            pids &= {mapped[p]}
+        choices = []
+        for pid in sorted(pids):
+            turns = [k for k in keys if m.match_one(lu, k, p, "name", None, pid)["how"] == "exact_name"]
+            if turns:
+                choices.append({"unit_id": pid, "name": lu.parent_units.get(pid, ""), "turns_exact": turns})
+        choices.sort(key=lambda c: -len(c["turns_exact"]))
+        out.append({"source_parent": p, "rows": keys, "mapped": mapped.get(p, ""), "choices": choices})
+    return out
+
+
+def map_parent(project: proj.Project, key: str, source_parent: str, unit_id: str) -> tuple[dict, list[dict], int]:
+    """Record a person's mapping of the file's parent value `source_parent` to `unit_id` (one level
+    up), one verdict with its author and the rows it turned exact (those `parent_proposals` listed),
+    and save those rows in matches/<key>.tsv. Returns (the verdict, the rows, how many keys are still
+    unresolved). IngestError when the value names a unit already, the unit is not one, it is mapped to
+    another unit, or the mapping turns no key exact."""
+    r, lu = _mappable(project, key)
+    up = project.level_names.get(r.level - 1, f"level {r.level - 1}")
+    if unit_id not in lu.parent_units:
+        raise IngestError(f"no unit {unit_id!r} at level {r.level - 1} ({up})")
+    if m.known_parent(lu, source_parent):
+        raise IngestError(f"{source_parent!r} is already a {up} in the frame; there is nothing to map")
+    maps = read_parent_maps(project, key)
+    other = {v["unit_id"] for v in maps if v["source_parent"] == source_parent} - {unit_id}
+    if other:
+        raise IngestError(f"{source_parent!r} is mapped to {lu.parent_units.get(min(other), min(other))} "
+                          f"({min(other)}); undo that mapping first")
+    saved = read_matches(project, key)
+    turned = [x for (k, p), v in sorted(saved.items()) if p == source_parent and v["how"] in ("unmatched", "ambiguous")
+              for x in [m.match_one(lu, k, p, "name", None, unit_id)] if x["how"] == "exact_name"]
+    if not turned:
+        raise IngestError(f"mapping {source_parent!r} to {lu.parent_units[unit_id]} turns no key exact; "
+                          "decide its keys one by one")
+    now, who = _now(), author(project.folder)
+    verdict = {"source_parent": source_parent, "unit_id": unit_id, "rows": [x["source_key"] for x in turned],
+               "decided": now, "by": who}
+    write_parent_maps(project, key, [*maps, verdict])        # first: a rebuild then replays it either way
+    for x in turned:
+        x.update(decided=now, by=who)
+        saved[(x["source_key"], x["source_parent"])] = {c: x.get(c, "") for c in MATCH_COLUMNS}
+    write_matches(project, key, list(saved.values()))
+    return verdict, turned, sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous"))
+
+
+def unmap_parent(project: proj.Project, key: str, source_parent: str) -> list[dict]:
+    """Undo every mapping of `source_parent`: the rows they decided (still matched by name, not since
+    confirmed or rejected one by one) are to decide again. Returns those rows as matched now, with
+    their suggestions."""
+    _, lu = _mappable(project, key)
+    maps = read_parent_maps(project, key)
+    gone = {k for v in maps if v["source_parent"] == source_parent for k in v["rows"]}
+    if not gone:
+        raise IngestError(f"dataset {key}: no mapping of the parent value {source_parent!r}")
+    write_parent_maps(project, key, [v for v in maps if v["source_parent"] != source_parent])
+    saved = read_matches(project, key)
+    back = []
+    for k in sorted(gone):
+        v = saved.get((k, source_parent))
+        if v is not None and v["how"] == "exact_name":
+            v.update(how="unmatched", unit_id="", unit_name="", decided="", by="")
+            back.append(m.match_one(lu, k, source_parent, "name"))
+    write_matches(project, key, list(saved.values()))
+    return back
+
+
+# --------------------------------------------------------------------------- the codebook edited (PLAN_1_0 0.3)
+
+EDITABLE = (*CODEBOOK_FIELDS, *OPTIONAL_FIELDS)
+FLAGS = ("count", "population", "rate", "modelled")
+
+
+def edit_codebook(project: proj.Project, key: str, column: str, changes: dict) -> tuple[dict, bool]:
+    """Change the codebook fields `changes` of `column` in recipes/<key>.toml: (the entry, whether it changed).
+    None clears a field (text to "", rate, modelled and method left out). Nothing is written when nothing changes,
+    and an edit back restores the recipe's bytes. The recipe is the record: the data id of a logged test that read
+    the dataset names its bytes, so the test shows as run on data changed since (never rewritten). Refused
+    (IngestError, nothing written): an unknown column or field, a value of the wrong type, a direction Anora does not
+    read, a level the project does not have, modelled without a method, and the flags an importer sets (modelled and
+    method for every kind but a table; count for points)."""
+    from anora.analysis.context import _GOOD
+    r = read_recipe(project, key)
+    at = next((i for i, c in enumerate(r.columns) if c["name"] == column), None)
+    if at is None:
+        raise IngestError(f"no column {column!r} in dataset {key}; its columns are {', '.join(r.column_names)}")
+    given = dict(r.columns[at])
+    for k, v in changes.items():
+        if k not in EDITABLE:
+            raise IngestError(f"{k} is not a codebook field; the fields are {', '.join(EDITABLE)}")
+        set_by = (r.kind != "table" and k in ("modelled", "method")) or (r.kind == "points" and k == "count")
+        if set_by and v != given.get(k):
+            raise IngestError(f"column {column!r}: {k} is set by the {r.kind} import (its method says how it was "
+                              f"made); add the file again to change it")
+        if k in FLAGS and v is not None and not isinstance(v, bool):
+            raise IngestError(f"column {column!r}: {k} must be true or false, not {v!r}")
+        if k == "direction" and v and str(v).strip().lower() not in _GOOD:
+            raise IngestError(f"column {column!r}: direction must be higher is better, lower is better or empty, "
+                              f"not {v!r}")
+        if k == "native_level" and v is not None:
+            if isinstance(v, bool) or not isinstance(v, int):
+                raise IngestError(f"column {column!r}: native_level must be a level number, not {v!r}")
+            if v not in project.level_names:
+                raise IngestError(f"column {column!r}: no level {v} in this project; the levels are "
+                                  + ", ".join(f"{n} ({name})" for n, name in sorted(project.level_names.items())))
+        if (k in TEXT_FIELDS or k == "method") and v is not None and not isinstance(v, str):
+            raise IngestError(f"column {column!r}: {k} must be text, not {v!r}")
+        if v is None and k in OPTIONAL_FIELDS:
+            given.pop(k, None)
+        else:
+            given[k] = ("" if v is None else v.strip()) if k in TEXT_FIELDS or k == "method" else v
+    if given.get("modelled") is True and not str(given.get("method") or "").strip():
+        raise IngestError(f"column {column!r}: modelled = true must say how it was made: give the method")
+    entry = codebook_entry(column, given)
+    if entry == r.columns[at]:
+        return entry, False
+    r.columns[at] = entry
+    write_recipe(project, r)
+    return entry, True
+
+
 def describe(project: proj.Project, key: str) -> dict:
-    """A recipe, its match counts, its checks (None before the first import) and whether its layer
-    exists: what `anora data list` and GET /api/datasets show."""
+    """A recipe, its match counts, its checks (None before the first import), whether its layer
+    exists and its row of recipes/retired.tsv (anora.ingest.remove; None): what `anora data list` and GET
+    /api/datasets show."""
+    from anora.ingest.remove import retired
     r = read_recipe(project, key)
     saved = read_matches(project, key)
     cp = checks_path(project, key)
@@ -519,4 +741,4 @@ def describe(project: proj.Project, key: str) -> dict:
             "matches": dict(Counter(v["how"] for v in saved.values())),
             "unresolved": sum(1 for v in saved.values() if v["how"] in ("unmatched", "ambiguous")),
             "checks": checks, "failed": any_failed(checks) if checks else None,
-            "layer": layer_path(project, key).is_file()}
+            "layer": layer_path(project, key).is_file(), "retired": retired(project).get(key)}

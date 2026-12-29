@@ -1,0 +1,21 @@
+{
+ "anora": "0.1.0-dev",
+ "saved_by": "tools/release/save_format_fixture.py",
+ "projects": {
+  "sample": {
+   "format_version": 1,
+   "rerun": "sample-1",
+   "what": "the sample `anora demo` writes",
+   "files": 36,
+   "bytes": 171936
+  },
+  "merged": {
+   "format_version": 2,
+   "rerun": "ben-1",
+   "what": "the sample after two git branches each logged a test and were merged through the log's merge driver",
+   "files": 38,
+   "bytes": 185417
+  }
+ },
+ "bytes": 357353
+}

@@ -1,11 +1,11 @@
 // Seat 1 perf measurements. node measure.cjs <url> <width> <height> <theme>
-const { chromium } = require("playwright");
+const launch = require("../../web/scripts/launch.cjs");
 const [url, W = "1400", H = "900", theme = "light", reduced = ""] = process.argv.slice(2);
 console.log('GPU', !!process.env.GPU);
 const HARD = setTimeout(() => { console.log("HARD TIMEOUT"); process.exit(3); }, 240000);
 
 (async () => {
-  const browser = await chromium.launch({ args: process.env.GPU ? require("./gpu_args.cjs") : [] });
+  const browser = await launch({ gpu: !!process.env.GPU });
   const ctx = await browser.newContext({ viewport: { width: +W, height: +H }, colorScheme: theme, reducedMotion: reduced ? "reduce" : "no-preference" });
   const page = await ctx.newPage();
   await page.addInitScript(() => {

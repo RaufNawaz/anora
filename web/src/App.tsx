@@ -1,14 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Blend, Bot, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, Search, Settings, Sigma, Sun, TableProperties } from "lucide-react";
+import { Blend, Bot, ChartScatter, Check, ClipboardList, CodeXml, Database, Download, FileText, FileUp, Grid3x3, Hexagon, ImageDown, Layers, Link2, ListChecks, Map as MapIcon, MapPin, Maximize2, Moon, Package, Route, ScrollText, Search, Settings, Sigma, Sun, TableProperties, Users, X } from "lucide-react";
 import { cellToBoundary, cellToParent, getResolution, isValidCell } from "h3-js";
 import { api, logExportUrl, SERVER_DID_NOT_ANSWER, type Analyses, type CheckRow, type Grid, type Project, type UnitCard, type UnitFeatureCollection, type UnitRow } from "./api";
 import { aiApi } from "./aiApi";
 import { ConjectureSheet, type CjStart, type View } from "./Conjecture";
 import { kindsFigureKey, KindsLegend, type KindsMap } from "./Crosswalk";
 import { columnTitle, DataPicker, DataSheet, DataValue, Legend, useDataLayer, type DataStart, type DataTab } from "./Data";
+import { MapDrop } from "./DropZone";
 import { ExportSheet } from "./Export";
+import { FollowLine, followKey, notDrawn, stillShown, useRefit, type Follow } from "./Follow";
 import { AiPanel } from "./Ai";
 import { over, type VectorLevel } from "./figure";
+import ChainBadge from "./ChainBadge";
 import { FigureSheet, type FigureSource } from "./FigureSheet";
 import { defaultKey, multiFigureKey, multiHover, MultiLegend, MultiValue, singleFigureKey, useMulti, type FigureKey } from "./Maps";
 import { CLASS_TEXT, ResidualLegend, residualChoropleth, type ResidualMap } from "./ResultExtras";
@@ -17,11 +20,14 @@ import { readHash, sameMap, writeHash, type Col, type LevelKey, type MapKey } fr
 import MapView, { type ContextLevel, type MapHandle } from "./MapView";
 import { CellCardView, ChecksPanel, Skeleton, StatusIcon, UnitCardView, summariseChecks, type LineageItem } from "./Panels";
 import Palette, { MAC, type PaletteItem } from "./Palette";
-import { Rail, type RailMark, type RailSection } from "./Rail";
-import { safe } from "./settingsStore";
+import { checkItems, useChecks } from "./checks";
+import { Rail, RailHead, type RailMark, type RailReaderItem, type RailSection } from "./Rail";
+import { courseTabs, useCourse } from "./Course";
+import { safe, setSettings, shown, useSettings } from "./settingsStore";
 import { SettingsSheet } from "./Settings";
 import { SNAPS, snapHeights, type Snap } from "./sheet";
 import Toasts from "./Toasts";
+import { UpdatesLine } from "./Updates";
 import Tooltip, { type TooltipHandle } from "./Tooltip";
 import { prefersReducedMotion, useTheme } from "./theme";
 import { cssVar } from "./basemap";
@@ -46,8 +52,10 @@ function webglRenderer(): string {
 }
 
 /** Software WebGL (SwiftShader, llvmpipe, Microsoft Basic Render): every frame at the hexagons
- * takes seconds. Rauf, 1 December 2026: a notice, not a fallback layer. */
+ * takes seconds. Rauf, 1 December 2026: a notice, not a fallback layer; PLAN_1_0 0.3 (decision of
+ * VISION_1_0 Move 5): the hexagons start off and the units are outlines, unless Settings turns them on. */
 const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|basic render/i.test(webglRenderer());
+const hexagonsOff = () => SOFTWARE_GL && shown().hexagons !== "on";
 
 /** The boundaries' credit for the map's credit line, on every screenshot: the source and version,
  * and the licence's short name, or that the project records them as not redistributable. */
@@ -55,7 +63,7 @@ function boundaryCredit(project: Project, provider: string): string {
   const b = project.boundaries;
   const terms = !b ? "" : !b.redistributable ? ", not for redistribution"
     : `, ${b.licence.match(/\(([^()]+)\)\s*$/)?.[1] ?? b.licence}`;
-  return `Boundaries: ${provider} ${project.version}${terms}`;
+  return `Boundaries: ${[provider, project.version].filter(Boolean).join(" ")}${terms}`;
 }
 
 const PROVIDER_LABEL: Record<string, string> = { gadm: "GADM", ocha: "OCHA COD-AB", local: "local files" };
@@ -134,6 +142,7 @@ const SECTIONS: Omit<RailSection, "panel" | "mark">[] = [
   {
     id: "data", label: "Data", icon: Database, width: "420px", hint: "the datasets, adding one, boundary years",
     tabs: [
+      { id: "home", label: "Study home", hint: "the frame, each dataset's health, the log, stale tests, backups" },
       { id: "datasets", label: "Datasets", hint: "the project's datasets; browse their tables" },
       { id: "add", label: "Add data", hint: "a CSV or Stata file, or lines: roads, rivers, rail" },
       { id: "boundary", label: "Boundary years", hint: "old boundaries, a crosswalk, a table bridged" },
@@ -148,6 +157,7 @@ const SECTIONS: Omit<RailSection, "panel" | "mark">[] = [
       { id: "result", label: "Result", hint: "of the test shown, or the latest" },
       { id: "curve", label: "Specification curve", hint: "of the test shown, or the latest" },
       { id: "log", label: "Analysis log", hint: "every test run, in order" },
+      { id: "tasks", label: "Tasks", hint: "the course's tasks (a student's project)" },
     ],
   },
   { id: "code", label: "Code", icon: CodeXml, width: "60vw", hint: "the project's files: edit, run, keep the variables a script makes" },
@@ -156,10 +166,20 @@ const SECTIONS: Omit<RailSection, "panel" | "mark">[] = [
     tabs: [
       { id: "paper", label: "Paper outputs", hint: "table, appendix, methods, numbers: LaTeX, Markdown, Word" },
       { id: "rounds", label: "Referee rounds", hint: "requests, the tests that answer them, the response table" },
+      { id: "handin", label: "Hand in", hint: "the course's zip, verified before it is handed in (a student's project)" },
+      { id: "course", label: "Course", hint: "tasks from logged tests, the students' sheet, Grade by refitting" },
     ],
   },
   { id: "ai", label: "AI", icon: Bot, width: "720px", foot: true, hint: "connect an AI: optional, with your own key" },
-  { id: "settings", label: "Settings", icon: Settings, width: "560px", foot: true, hint: "theme, text size, layout, your own CSS" },
+  { id: "settings", label: "Settings", icon: Settings, width: "420px", foot: true, hint: "theme, text size, layout, your own CSS" },
+];
+/** The phone is a reader (decision 12): its bar's items; any other view opens on a larger screen (Rail.tsx). */
+const READER: RailReaderItem[] = [
+  { id: "result", label: "Result", icon: Sigma, view: "result" },
+  { id: "log", label: "Log", icon: ScrollText, view: "log" },
+  { id: "map", label: "Map", icon: MapIcon, view: null },
+  { id: "review", label: "Review", icon: Users, view: "log" },
+  { id: "settings", label: "Settings", icon: Settings, view: "settings", foot: true },
 ];
 
 /** The section a tab (or a section's own id) belongs to. */
@@ -183,6 +203,10 @@ export default function App() {
   /** The level asked for (the pressed tab) and the level drawn: the map keeps the previous level
    * until everything the next one needs has arrived. */
   const [level, setLevel] = useState<LevelKey | null>(null);
+  useSettings();
+  const course = useCourse();
+  const hexOff = hexagonsOff();
+  const [softwareSeen, setSoftwareSeen] = useState(false);
   const [mapLevel, setMapLevel] = useState<LevelKey | null>(null);
   const [names, setNames] = useState<Record<number, Map<string, UnitRow>>>({});
   const [geometry, setGeometry] = useState<Record<number, UnitFeatureCollection>>({});
@@ -219,7 +243,7 @@ export default function App() {
   const [codeWhole, setCodeWhole] = useState(false);
   /** The rail's marks: tests in the log, outcomes blinded by the plan, an AI connected. */
   const [nTests, setNTests] = useState(0);
-  const [blinded, setBlinded] = useState(false);
+  const [blinded, setBlinded] = useState<string[] | null>(null);   // the variables the plan blinds; null until read
   const [aiOn, setAiOn] = useState(false);
   /** What the rail, the palette or an address asked the data sheet to show. */
   const [dataStart, setDataStart] = useState<DataStart | null>(null);
@@ -243,7 +267,12 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   /** A test's residuals on the map, drawn in place of the dataset column until removed. */
   const [residual, setResidual] = useState<ResidualMap | null>(null);
+  /** What Explore and the result shown ask the map to follow, what it follows now, and the pin (Follow.tsx). */
+  const [followAsk, setFollowAsk] = useState<Record<Follow["from"], Follow | null>>({ explore: null, result: null });
+  const [following, setFollowing] = useState<Follow | null>(null);
+  const [pinned, setPinned] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const checkReg = useChecks(paletteOpen);           // the palette's checks (the registry), asked for when it opens
   /** A line from the Data sheet's formula box, waiting in the Code view to be inserted. */
   const [codeLine, setCodeLine] = useState<{ line: string; unit: string } | null>(null);
   /** A render with nothing else changed, so the effect that fits to the selection runs. */
@@ -290,7 +319,7 @@ export default function App() {
   // --- loading --------------------------------------------------------------------------------
   const startLevel = useCallback((p: Project, asked: LevelKey | undefined): LevelKey => {
     const numbers = p.levels.map((l) => l.level);
-    if (asked === "hexagons" || (typeof asked === "number" && numbers.includes(asked))) return asked;
+    if ((asked === "hexagons" && !hexagonsOff()) || (typeof asked === "number" && numbers.includes(asked))) return asked;
     return numbers.includes(1) ? 1 : (numbers[0] ?? 0);
   }, []);
 
@@ -325,8 +354,8 @@ export default function App() {
 
   // Datasets (Data.tsx): the list, the column on the map, its values and classes.
   const data = useDataLayer(project !== null,
-    initial.map === null ? null : initial.map?.mode === "one" ? initial.map.cols[0] : undefined, typeof level === "number" ? level : null);
-  const multi = useMulti(data.datasets, multiKey);
+    initial.map === null ? null : initial.map?.mode === "one" ? initial.map.cols[0] : undefined, typeof level === "number" ? level : null, blinded);
+  const multi = useMulti(data.datasets, multiKey, blinded);
   // A compare or composite whose columns are gone (or never were) is dropped.
   useEffect(() => {
     if (data.datasets && multiKey && !multi.valid) setMultiKey(null);
@@ -338,7 +367,7 @@ export default function App() {
   useEffect(() => {
     if (openedOnData.current || !data.datasets) return;
     openedOnData.current = true;
-    if (!data.datasets.length && !initial.view && !initial.unit && !initial.cell) openView("add");
+    if (!data.datasets.length && !initial.view && !initial.unit && !initial.cell && !isNarrow()) openView("add");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.datasets]);
   /** What the map draws, for the address: undefined until the datasets are known. */
@@ -361,7 +390,7 @@ export default function App() {
   // The rail's marks, read once here and then kept up by the views as they change them. A mark
   // that cannot be read is left off: its section says what went wrong when it is opened.
   const readPlanMark = useCallback(() => {
-    api.plan().then((p) => setBlinded(p.state.blinded.length > 0)).catch(() => {});
+    api.plan().then((p) => setBlinded(p.state.blinded)).catch(() => setBlinded([]));
   }, []);
   useEffect(() => {
     if (!project) return;
@@ -374,6 +403,8 @@ export default function App() {
     readPlanMark();
   }, [readPlanMark]);
   const onDataTab = useCallback((tab: DataTab) => setTabs((t) => (t.data === tab ? t : { ...t, data: tab })), []);
+  const onFollow = useCallback((from: Follow["from"], f: Follow | null) =>
+    setFollowAsk((a) => (followKey(a[from]) === followKey(f) ? a : { ...a, [from]: f })), []);
 
   // Levels 0 and 1 are drawn as context over the hexagons and over any level finer than 1.
   const contextOf = useCallback((lv: LevelKey | null): number[] => {
@@ -616,6 +647,9 @@ export default function App() {
       const left = s.querySelector(".dock-left");
       if (right) pad.right = Math.round(r.right - right.getBoundingClientRect().left) + 24;
       if (left) pad.left = Math.round(left.getBoundingClientRect().right - r.left) + 24;
+      // Panels floating over the map (Settings, Layout): the open section's card covers its left side.
+      const card = document.querySelector("#section-panel:not([hidden])")?.getBoundingClientRect();
+      if (card && card.right > r.left && card.left < r.left + r.width / 2) pad.left = Math.max(pad.left, Math.round(card.right - r.left) + 24);
     }
     // MapLibre refuses a fit whose padding leaves no room; keep at least 40 px of map.
     if (pad.top + pad.bottom > r.height - 40) pad.bottom = Math.max(0, r.height - 40 - pad.top);
@@ -623,8 +657,8 @@ export default function App() {
     return pad;
   }
 
-  function fit(b: BBox) {
-    mapHandle.current?.fitBounds(b, clearOfSheets());
+  function fit(b: BBox, keep = false) {
+    mapHandle.current?.fitBounds(b, clearOfSheets(), keep);
   }
 
   // After each render: once the selection's card is on screen, fit to it and move focus to its
@@ -800,7 +834,7 @@ export default function App() {
   }
 
   function switchLevel(next: LevelKey) {
-    if (next === level) return;
+    if (next === level || (next === "hexagons" && hexOff)) return;
     let keep: Selection = null;
     if (selection?.kind === "unit" && typeof next === "number") {
       if (next === selection.level) keep = selection;
@@ -909,6 +943,12 @@ export default function App() {
     openTab(start.view);
   }
 
+  /** Browse every variable at the level on the map (the key "b", the palette): Data's Datasets tab opened on it. */
+  function openBrowse() {
+    openTab("datasets");
+    setDataStart({ step: "datasets", n: Date.now(), browse: typeof level === "number" ? level : null });
+  }
+
   /** What an address or the palette names (`view=`): a conjectures view through openCj, else a tab. Unknown: nothing. */
   function openView(view: string) {
     if (sectionOfTab(view)?.host === "cj") openCj({ view: view as View });
@@ -927,8 +967,8 @@ export default function App() {
   function closeExport() {
     setExportOpen(false);
     setSnap("half");
-    // Back to where it is opened from: the log, under Test.
-    document.querySelector<HTMLElement>('.rail-item[data-section="test"]')?.focus();
+    // Back to where it is opened from: the log, under Test (a phone's bar has the Log itself).
+    document.querySelector<HTMLElement>('.rail-item[data-section="test"], .rail-item[data-section="log"]')?.focus();
   }
 
   function openExport() {
@@ -1020,7 +1060,7 @@ export default function App() {
       } else (c as unknown[]).forEach(walk);
     };
     for (const f of fc.features) if (want.has(f.properties.unit_id)) walk(f.geometry.coordinates);
-    if (b[0] <= b[2]) window.setTimeout(() => fit(b), glideMs() + 20);
+    if (b[0] <= b[2]) window.setTimeout(() => fit(b, true), glideMs() + 20);
   }
 
   function download(href: string) {
@@ -1042,7 +1082,7 @@ export default function App() {
   }
 
   // Keys for the whole page: Esc closes the sheet that has focus (else the one opened last);
-  // "/" goes to the find box. The find box handles its own Esc (it clears the box).
+  // "/" goes to the find box; "b" opens Browse. The find box handles its own Esc (it clears the box).
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e) => {
     if (e.defaultPrevented) return;
@@ -1061,6 +1101,12 @@ export default function App() {
         findInput.current.focus();
         findInput.current.select();
       }
+      return;
+    }
+    // "b" opens Browse, the map's text alternative, from the map and the page around it (not in a field or a sheet).
+    if ((e.key === "b" || e.key === "B") && !e.ctrlKey && !e.metaKey && !e.altKey && !t?.closest("input, textarea, select, [contenteditable='true'], #section-panel")) {
+      e.preventDefault();
+      openBrowse();
       return;
     }
     if (e.key !== "Escape") return;
@@ -1126,17 +1172,34 @@ export default function App() {
       box.style.setProperty("--pill-y", `${b.offsetTop}px`);
       box.style.setProperty("--pill-w", `${b.offsetWidth}px`);
       box.style.setProperty("--pill-h", `${b.offsetHeight}px`);
+      // The pressed level kept in sight when the levels scroll sideways (the nearest edge; never the page).
+      const pad = 24;
+      if (b.offsetLeft < box.scrollLeft + pad) box.scrollLeft = b.offsetLeft - pad;
+      else if (b.offsetLeft + b.offsetWidth > box.scrollLeft + box.clientWidth - pad) box.scrollLeft = b.offsetLeft + b.offsetWidth - box.clientWidth + pad;
+      edges();
       // Placed at once the first time; it slides from then on.
       if (box.dataset.pill === undefined) {
         box.dataset.pill = "";
         requestAnimationFrame(() => requestAnimationFrame(() => { box.dataset.slide = ""; }));
       }
     };
+    // Which edges have levels scrolled past them, for the fade that says so (app.css).
+    const edges = () => {
+      box.toggleAttribute("data-more-start", box.scrollLeft > 1);
+      box.toggleAttribute("data-more-end", box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
+    };
     place();
+    // A segment moves without the box changing size (the Hexagons segment turning up once the settings are read, a
+    // name wrapping on a phone): each segment is watched too, and the box's children.
     const ro = new ResizeObserver(place);
-    ro.observe(box);
-    return () => ro.disconnect();
-  }, [shell, level, project]);
+    const watch = () => { ro.disconnect(); ro.observe(box); box.querySelectorAll(".level-btn").forEach((b) => ro.observe(b)); };
+    watch();
+    const mo = new MutationObserver(() => { watch(); place(); });
+    mo.observe(box, { childList: true, subtree: true, characterData: true });
+    box.addEventListener("scroll", edges, { passive: true });
+    void document.fonts?.ready.then(place);
+    return () => { ro.disconnect(); mo.disconnect(); box.removeEventListener("scroll", edges); };
+  }, [shell, level, project, hexOff]);
 
   // --- hexagon helpers ------------------------------------------------------------------------
   const cellIndex = useMemo(() => {
@@ -1312,6 +1375,55 @@ export default function App() {
     else findUnit(find);
   }
 
+  // --- the map follows the open column, and refits to the space left (Follow.tsx) ------------
+  /** Draw what is followed: its level, and its columns unless the plan blinds one (then none). */
+  function drawFollow(f: Follow) {
+    setResidual(null);
+    setKinds(null);
+    setMultiKey(f.cols.length === 2 && !notDrawn(f, blinded) ? { mode: "compare", cols: [f.cols[0]!, f.cols[1]!] } : null);
+    if (notDrawn(f, blinded) || f.cols.length === 1) data.choose(notDrawn(f, blinded) ? null : f.cols[0]!.key, f.cols[0]?.column);
+    if (f.level !== level) switchLevel(f.level);
+  }
+  const followShown = following !== null && stillShown(following, blinded,
+    { kinds: !!kinds, residual: residual?.id ?? null, multi: multiKey, drawn: data.drawn?.shown ?? null });
+  // The open column's subject (Explore, or the Result), once the plan's blinded list is known; nothing while pinned,
+  // and another section open leaves the map as it is.
+  const asked = section === "explore" ? followAsk.explore : section === "test" && tabOf("test") === "result" ? followAsk.result : null;
+  useEffect(() => {
+    if (handUnpin.current) {
+      handUnpin.current = false;
+      return;
+    }
+    if (pinned || !asked || blinded === null || !data.datasets || (followKey(asked) === followKey(following) && followShown)) return;
+    setFollowing(asked);
+    drawFollow(asked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [followKey(asked), pinned, blinded === null, !data.datasets]);
+  // A column drawn by hand while pinned ends the pin with the line (whose pin it hides): the map follows the open
+  // column's next change, as it does when nothing was pinned (`handUnpin` keeps the unpinning itself from redrawing).
+  const handUnpin = useRef(false);
+  useEffect(() => {
+    if (pinned && !followShown) {
+      handUnpin.current = true;
+      setPinned(false);
+    }
+  }, [pinned, followShown]);
+  /** A result's residuals in place of its outcome, or the outcome again (GET /api/analyses/{id}/units). */
+  function toggleResiduals(id: NonNullable<Follow["id"]>) {
+    if (residual?.id === id) return mapResidual(null);
+    api.residuals(id).then((r) => r.level !== null && mapResidual({ id, level: r.level, ids: r.ids, std: r.std, what: r.what }))
+      .catch((e) => toast(`The residuals could not be read: ${message(e)}`, false));
+  }
+  // A section opened, closed or snapped changes the map's room: the frame (or the box last kept) is fitted again in
+  // what is left, unless the map was moved since (MapView's refit) or a unit is selected; not on a phone, whose
+  // sheets cover the map.
+  useRefit(stage, shell, () => !isNarrow() && !selection && mapHandle.current?.refit(clearOfSheets()));
+  // The hexagons turned off (software WebGL, Settings back to auto) while shown: the level the project opens at.
+  useEffect(() => {
+    if (hexOff && level === "hexagons" && project) switchLevel(startLevel(project, undefined));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hexOff, level, project]);
+
   // --- render -------------------------------------------------------------------------------
   if (projectError) {
     return (
@@ -1360,11 +1472,11 @@ export default function App() {
     : `Find ${withArticle(levelUnits?.name ?? "unit")}`;
   const sheetSize = { snap, onSnap: setSnap };
   const snapClass = ` dock-${snap}`;
-  // The header's second line; on a phone (or a short touch screen) it is hidden and the same
-  // facts open the checks panel instead. ("H3 resolution 7" is kept on one line.)
+  // The facts under the title at the rail's head, cut at its width; all of them in the checks panel's
+  // About this frame, at every size (a phone or a short touch screen hides the line). ("H3 resolution 7" is kept on one line.)
   const facts = [
     project.country,
-    `Boundaries: ${provider} ${project.version}`,
+    `Boundaries: ${[provider, project.version].filter(Boolean).join(" ")}`,
     `Hexagons: H3 resolution ${project.grid.h3_res}`,
     ...(studyArea ? [studyArea] : []),
   ];
@@ -1380,12 +1492,13 @@ export default function App() {
     map: mapHandle,
     boundaries: boundaryCredit(project, provider),
     name: `anora-${(project.country || "map").toLowerCase()}`,
+    logId: () => (!kinds && residual && residualMap ? String(residual.id) : null),
     figureKey: (): FigureKey | null => {
       const colour = (v: string) => cssVar(v);
       if (kinds) return kindsFigureKey(kinds, colour);
       if (residual && residualMap) {
         return {
-          title: "Residual (SD)", kind: `Test #${residual.id}: observed minus fitted, over the residuals' standard deviation`,
+          title: "Residual (SD)", kind: `Test #${residual.id}: ${residual.what}, over the residuals' standard deviation`,
           rows: CLASS_TEXT.map((text, k) => ({ color: colour(`--div-${k + 1}`), text, n: residualMap.units[k]!.length })),
           noData: { text: "Not in the test", n: residualMap.noData.length }, notes: [], source: "Teal: below the fit; brown: above it.",
         };
@@ -1417,6 +1530,7 @@ export default function App() {
   // conjectures sheet (host "cj"), which shows the one open, or the last one open while hidden.
   if (section && sectionOfTab(section)?.host === "cj") lastCj.current = section;
   const cjSection = lastCj.current;
+  const shown = SECTIONS.map((x) => ({ ...x, tabs: courseTabs(x.tabs, course) }));     // the course's tabs: a student's or the lecturer's
   const panels: Record<string, ReactNode> = {
     data: (
       <DataSheet levels={project.levels} names={names} datasets={data.datasets} datasetsError={data.datasetsError}
@@ -1424,13 +1538,13 @@ export default function App() {
         onShow={(k, c) => showLayer(k, c)} onClose={closeSection} announce={announce}
         start={dataStart} kindsShown={kinds?.key ?? null} onKinds={showKinds} onTab={onDataTab}
         onSelectUnit={(id, lv) => (lv === null ? goToCell(id) : goToUnit(id, lv))}
-        onFormula={(line, unit) => { setCodeLine({ line, unit }); openSection("code"); }} />
+        onFormula={(line, unit) => { setCodeLine({ line, unit }); openSection("code"); }} onLog={() => openView("log")} />
     ),
     cj: (
       <ConjectureSheet size={sheetSize} onClose={closeSection} announce={announce}
-        section={cjSection} views={(SECTIONS.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
-        viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")}
-        mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds} />
+        section={cjSection} views={(shown.find((x) => x.id === cjSection)?.tabs ?? []).map((t) => t.id as View)}
+        viewOf={(x) => tabOf(x) as View} onView={openTab} start={cjStart} onLog={onLog} onData={() => openSection("data")} datasets={data.datasets}
+        mapped={residual?.id ?? null} onMap={mapResidual} onExport={openExport} onExplored={showExplored} onKinds={showKinds} onFollow={onFollow} />
     ),
     code: (
       <Suspense fallback={<div className="sheet" aria-busy="true"><p className="visually-hidden">Loading the code view.</p><Skeleton rows={6} /></div>}>
@@ -1447,15 +1561,16 @@ export default function App() {
     settings: <SettingsSheet size={sheetSize} onClose={closeSection} announce={announce} theme={theme} />,
   };
   const marks: Record<string, RailMark | null> = {
-    data: data.datasets?.some((d) => d.unresolved > 0 || d.failed) ? { kind: "dot", text: "a dataset has keys to decide or failed a check" } : null,
-    plan: blinded ? { kind: "lock", text: "outcomes blinded until the plan is sealed" } : null,
+    data: data.datasets?.some((d) => !d.retired && (d.unresolved > 0 || d.failed)) ? { kind: "dot", text: "a dataset has keys to decide or failed a check" } : null,
+    plan: blinded?.length ? { kind: "lock", text: "outcomes blinded until the plan is sealed" } : null,
     test: nTests > 0 ? { kind: "count", n: nTests, text: `${plural(nTests, "test")} in the log` } : null,
     ai: aiOn ? { kind: "dot", text: "an AI is connected" } : null,
   };
-  const sections: RailSection[] = SECTIONS.map((x) => ({ ...x, mark: marks[x.id], panel: panels[x.host ?? x.id] }));
+  const sections: RailSection[] = shown.map((x) => ({ ...x, mark: marks[x.id], panel: panels[x.host ?? x.id] }));
   // The palette's actions that belong to a section, listed under its name after its tabs.
   const paletteMore: Record<string, PaletteItem[]> = !paletteOpen ? {} : {
-    data: [{ id: "do:lines", group: "Data", label: "Add lines", hint: "roads, rivers, rail: density, distance, buffers", icon: <Route size={15} />, run: () => openView("add") }],
+    data: [{ id: "do:lines", group: "Data", label: "Add lines", hint: "roads, rivers, rail: density, distance, buffers", icon: <Route size={15} />, run: () => openView("add") },
+      { id: "do:browse", group: "Data", label: "Browse the values as a table", hint: "key B: every variable at the level on the map, as text", icon: <TableProperties size={15} />, run: openBrowse }],
     test: [
       { id: "do:every", group: "Test", label: "Run the test at every unit", hint: "the test shown, or the latest", icon: <Grid3x3 size={15} />, run: () => openCj({ view: "result", action: "every" }) },
       residual
@@ -1465,6 +1580,7 @@ export default function App() {
       { id: "do:log-csv", group: "Test", label: "Export the log as CSV", icon: <Download size={15} />, run: () => download(logExportUrl("csv")) },
       { id: "do:log-md", group: "Test", label: "Export the log as Markdown", icon: <Download size={15} />, run: () => download(logExportUrl("md")) },
       { id: "do:log-json", group: "Test", label: "Export the log as JSON", icon: <Download size={15} />, run: () => download(logExportUrl("json")) },
+      ...checkItems(checkReg, (check) => openCj({ view: "result", check })),
     ],
   };
   // What the palette offers (built only while it is open: a unit at every level is thousands).
@@ -1473,8 +1589,8 @@ export default function App() {
       id: `level:${l.level}`, group: "Levels", label: tabText(l.level), hint: l.level ? `${count(l.n_units)}` : undefined,
       icon: <Layers size={15} />, run: () => switchLevel(l.level),
     })),
-    { id: "level:hexagons", group: "Levels", label: "Hexagons", hint: count(project.grid.n_cells), icon: <Hexagon size={15} />, run: () => switchLevel("hexagons") },
-    ...SECTIONS.flatMap((x) => [
+    { id: "level:hexagons", group: "Levels", label: hexOff ? "Turn the hexagons on (slow in software)" : "Hexagons", hint: count(project.grid.n_cells), icon: <Hexagon size={15} />, run: () => (hexOff ? setSettings({ hexagons: "on" }) : switchLevel("hexagons")) },
+    ...shown.flatMap((x) => [
       { id: `section:${x.id}`, group: x.label, label: section === x.id ? `Close ${x.label}` : x.label, hint: x.hint,
         icon: <x.icon size={15} />, run: () => toggleSection(x.id) },
       ...(x.tabs ?? []).map((t) => ({ id: `tab:${t.id}`, group: x.label, label: t.label, hint: t.hint, icon: <x.icon size={15} />, run: () => openView(t.id) })),
@@ -1489,7 +1605,8 @@ export default function App() {
     { id: "do:export", group: "Actions", label: exportOpen ? "Close the export sheet" : "Export a replication package", icon: <Package size={15} />, run: () => (exportOpen ? closeExport() : openExport()) },
     { id: "do:checks", group: "Actions", label: checksOpen ? "Close the frame checks" : "Frame checks", hint: summary.text, icon: <ListChecks size={15} />, run: toggleChecks },
     { id: "do:theme", group: "Actions", label: theme === "dark" ? "Use the light theme" : "Use the dark theme", icon: theme === "dark" ? <Sun size={15} /> : <Moon size={15} />, run: toggleTheme },
-    ...(data.datasets ?? []).filter((d) => d.layer).flatMap((d) => d.columns.map((c) => ({
+    { id: "do:manual", group: "Actions", label: "The manual", hint: "how to use Anora, served from this computer; a new tab", icon: <ScrollText size={15} />, run: () => window.open(new URL("manual/", document.baseURI).href, "_blank", "noopener") },
+    ...(data.datasets ?? []).filter((d) => d.layer && !d.retired).flatMap((d) => d.columns.map((c) => ({
       id: `col:${d.key}:${c.name}`, group: "Data on the map", label: columnTitle(c, c.name), hint: d.file,
       icon: <TableProperties size={15} />, run: () => showLayer(d.key, c.name),
     }))),
@@ -1506,40 +1623,8 @@ export default function App() {
           <button type="button" className="link" onClick={() => openSection("settings")}>Settings</button></p>
       )}
       <header className="top">
-        <div className="ident">
-          <div className="title-row">
-            <h1>{label || project.country_name || project.country}</h1>
-            {label && <span className="own-label" title="Your label for the study area, from anora.toml; the boundary file does not use it">your label</span>}
-          </div>
-          <p className="meta">
-            {facts.map((f) => <span key={f}>{f}</span>)}
-          </p>
-        </div>
-        <div className="actions">
-          <button ref={checksButton} type="button" className={`chip chip-${summary.worst?.toLowerCase() ?? "none"}`}
-            aria-expanded={checksOpen} aria-controls="checks-panel" onClick={toggleChecks}
-            title={summary.worst && summary.worst !== "pass" ? `${summary.text} (${summary.tally})` : undefined}>
-            {summary.worst && summary.worst !== "pass" ? <StatusIcon result={summary.worst} /> : null}
-            {summary.name ? (
-              <span className="chip-text">
-                <span className="chip-name">{summary.name}</span><span className="chip-verdict">{summary.text.slice(summary.name.length)}</span>
-              </span>
-            ) : <span>{summary.worst === null ? (checksError ? "Checks unavailable" : "Checks: running") : summary.text}</span>}
-          </button>
-          <button type="button" className="palette-open" onClick={() => setPaletteOpen(true)}
-            aria-keyshortcuts={MAC ? "Meta+K" : "Control+K"} aria-label={`Go to a level, a place, a column or an action (${MAC ? "Cmd" : "Ctrl"}+K)`}
-            title={`Go to anything (${MAC ? "⌘K" : "Ctrl+K"})`}>
-            <Search size={15} aria-hidden="true" /><kbd>{MAC ? "⌘K" : "Ctrl K"}</kbd>
-          </button>
-          <button type="button" className="icon-btn" onClick={toggleTheme}
-            aria-label={theme === "dark" ? "Use the light theme" : "Use the dark theme"}
-            title={theme === "dark" ? "Use the light theme" : "Use the dark theme"}>
-            {theme === "dark" ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
-          </button>
-        </div>
-      </header>
-
-      <div className="toolbar">
+        <RailHead title={label || project.country_name || project.country} label={!!label} facts={facts} />
+        <div className="toolbar">
         <div className="levels" role="group" aria-label="Show the map at" ref={levelsEl}>
           {project.levels.map((l) => {
             const n = l.level === 0
@@ -1547,18 +1632,18 @@ export default function App() {
               : count(l.n_units);
             return (
               <button key={l.level} type="button" className="level-btn" aria-pressed={level === l.level}
-                onClick={() => switchLevel(l.level)}>
+                title={l.level === 0 ? tabText(0) : undefined} onClick={() => switchLevel(l.level)}>
                 <span className="level-name">{tabText(l.level)}</span>
                 {n && <span className="n num">{n}</span>}
               </button>
             );
           })}
-          <button type="button" className="level-btn" aria-pressed={level === "hexagons"}
+          {!hexOff && <button type="button" className="level-btn" aria-pressed={level === "hexagons"}
             onClick={() => switchLevel("hexagons")}
             onPointerEnter={() => setWantHexagons(true)} onFocus={() => setWantHexagons(true)}>
             <span className="level-name">Hexagons</span>
             <span className="n num">{count(project.grid.n_cells)}</span>
-          </button>
+          </button>}
         </div>
         <form className="find" role="search" onSubmit={onFindSubmit}>
           <label htmlFor="find-input" className="visually-hidden">Find {findWhat}</label>
@@ -1611,21 +1696,45 @@ export default function App() {
         </form>
         <DataPicker datasets={data.datasets} shown={data.drawn?.shown ?? null} onShow={showLayer}
           mode={multiKey && multiKey.mode !== "one" ? multiKey.mode : null} modes={modeWhy} onMode={(m) => showMode(m)} />
-        <div className="map-tools" role="group" aria-label="This map">
-          <button type="button" className="btn map-tool" onClick={() => void copyLink()} aria-live="polite"
-            title="Copy a link that reopens this map">
-            {copied ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />}
-            <span className="map-tool-text">{copied ? "Copied" : "Copy link"}</span>
+        </div>
+        <div className="actions">
+          {following && followShown && (
+            <FollowLine follow={following} pinned={pinned} onPin={() => setPinned((p) => !p)} notDrawn={notDrawn(following, blinded)}
+              residualsOn={residual?.id === following.id} onResiduals={() => toggleResiduals(following.id!)} />
+          )}
+          <button ref={checksButton} type="button" className={`chip chip-${summary.worst?.toLowerCase() ?? "none"}`}
+            aria-expanded={checksOpen} aria-controls="checks-panel" onClick={toggleChecks}
+            title={summary.worst && summary.worst !== "pass" ? `${summary.text} (${summary.tally})` : undefined}>
+            {summary.worst && summary.worst !== "pass" ? <StatusIcon result={summary.worst} /> : null}
+            {summary.name ? (
+              <span className="chip-text">
+                <span className="chip-name">{summary.name}</span><span className="chip-verdict">{summary.text.slice(summary.name.length)}</span>
+              </span>
+            ) : <span>{summary.worst === null ? (checksError ? "Checks unavailable" : "Checks: running") : summary.text}</span>}
           </button>
-          <button ref={figureButton} type="button" className="btn map-tool" aria-expanded={figureOpen} aria-controls="figure-panel"
-            onClick={() => (figureOpen ? closeFigure() : openFigure())} title="Export the map as a figure (PNG, SVG or PDF)">
-            <ImageDown size={15} aria-hidden="true" /><span className="map-tool-text">Figure</span>
+          <ChainBadge rev={nTests} announce={announce} />
+          <div className="map-tools" role="group" aria-label="This map">
+            <button type="button" className="btn map-tool" onClick={() => void copyLink()} aria-live="polite"
+              title="Copy a link that reopens this map">
+              {copied ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />}
+              <span className="map-tool-text">{copied ? "Copied" : "Copy link"}</span>
+            </button>
+            <button ref={figureButton} type="button" className="btn map-tool" aria-expanded={figureOpen} aria-controls="figure-panel"
+              onClick={() => (figureOpen ? closeFigure() : openFigure())} title="Export the map as a figure (PNG, SVG or PDF)">
+              <ImageDown size={15} aria-hidden="true" /><span className="map-tool-text">Figure</span>
+            </button>
+          </div>
+          <button type="button" className="palette-open" onClick={() => setPaletteOpen(true)}
+            aria-keyshortcuts={MAC ? "Meta+K" : "Control+K"} aria-label={`Go to a level, a place, a column or an action: ${MAC ? "⌘K" : "Ctrl K"}`}
+            title={`Go to anything (${MAC ? "⌘K" : "Ctrl+K"})`}>
+            <Search size={15} aria-hidden="true" /><kbd>{MAC ? "⌘K" : "Ctrl K"}</kbd>
           </button>
         </div>
-      </div>
+      </header>
 
       <div className="workspace" data-whole={section === "code" && codeWhole ? "" : undefined}>
-        <Rail sections={sections} open={section} onToggle={toggleSection} snap={snap} />
+        <Rail sections={sections} open={section} onToggle={toggleSection} snap={snap} view={viewText} reader={{ items: READER, onCopyLink: () => void copyLink(),
+          onPick: (it) => (it.id === "review" ? openCj({ view: "log", action: "review" }) : it.view ? openView(it.view) : closeSection()) }} />
         <main className="stage" ref={stage} data-waiting={waiting ? "true" : undefined}>
           <MapView
             handle={mapHandle}
@@ -1650,7 +1759,7 @@ export default function App() {
             onDrawn={setDrawn}
             credit={boundaryCredit(project, provider)}
             onFatal={setMapFatal}
-            prebuildHexagons={wantHexagons}
+            prebuildHexagons={wantHexagons} outlines={hexOff}
             onTapZoom={() => announce("Zoomed in: several areas were under your finger. Tap again to choose one.")}
             choropleth={choropleth}
             hoverDetail={multiDrawn ? (id, lv) => (lv === multiDrawn.level ? multiHover(multiDrawn, id) : null) : undefined}
@@ -1660,7 +1769,7 @@ export default function App() {
             <KindsLegend kinds={kinds} onClear={() => showKinds(null)}
               elsewhere={drawLevel !== kinds.level ? { levelName: kinds.levelName, onShow: () => switchLevel(kinds.level) } : null} />
           ) : residual && residualMap ? (
-            <ResidualLegend id={residual.id} choropleth={residualMap} onClear={() => mapResidual(null)}
+            <ResidualLegend id={residual.id} what={residual.what} choropleth={residualMap} onClear={() => mapResidual(null)}
               elsewhere={drawLevel !== residual.level
                 ? { levelName: levelName(residual.level).toLowerCase(), onShow: () => switchLevel(residual.level) } : null} />
           ) : multiKey ? (
@@ -1675,13 +1784,24 @@ export default function App() {
           )}
 
           <Tooltip handle={tooltip} stage={stage} />
+          <MapDrop onFile={(file) => { setDataStart({ step: "add", n: Date.now(), file }); openSection("data"); }} />
 
           <div className="status-line">
+            <UpdatesLine announce={announce} />
             {waiting && pillShown && <span className="pill pill-loading">Loading</span>}
             {mapFatal && <span className="pill pill-error" role="alert">{mapFatal}</span>}
             {SOFTWARE_GL && level === "hexagons" && (
               <span className="pill pill-software">This browser draws the map in software, without the graphics
                 card, so the hexagons will be slow. Its chrome://gpu page shows why.</span>
+            )}
+            {hexOff && !softwareSeen && (
+              <span className="pill software-line" role="note" title="Without the graphics card every frame at the hexagons takes
+                seconds; the browser's chrome://gpu page shows why. Browse, in Data, lists the units' values as text.">This
+                browser draws the map in software, so the hexagons are off and the units are outlines.
+                <button type="button" className="btn btn-small software-browse" onClick={() => openView("datasets")}>Browse</button>
+                <button type="button" className="btn btn-small" onClick={() => setSettings({ hexagons: "on" })}>Turn hexagons on</button>
+                <button type="button" className="icon-btn" aria-label="Hide this line" title="Hide this line" onClick={() => setSoftwareSeen(true)}><X size={14} /></button>
+              </span>
             )}
             {levelError && (
               <span className="pill pill-error">
@@ -1698,14 +1818,13 @@ export default function App() {
                 <button type="button" className="btn btn-small" onClick={() => setGridError(null)}>Try again</button>
               </span>
             )}
-            {data.layerError && (
+            {data.layerBlinded ? (
+              <span className="pill" role="status">Not drawn: the plan is not sealed, and {data.layerBlinded} is a planned outcome, blinded until it is.</span>
+            ) : data.layerError && (
               <span className="pill pill-error">
                 The data could not be drawn: {data.layerError}{" "}
                 <button type="button" className="btn btn-small" onClick={data.load}>Try again</button>
               </span>
-            )}
-            {basemap === "unavailable" && (
-              <span className="pill">Basemap unavailable: the frame is shown on a plain background.</span>
             )}
           </div>
 

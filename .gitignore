@@ -2,7 +2,7 @@
 __pycache__/
 *.pyc
 .venv/
-node_modules/
+node_modules
 dist/
 .env
 .env.*
@@ -20,3 +20,6 @@ build/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+src/anora/_build.py
+design/concept-1.0/fonts/
+manual/site/

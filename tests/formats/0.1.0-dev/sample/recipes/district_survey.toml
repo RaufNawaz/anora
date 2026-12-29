@@ -1,0 +1,35 @@
+# Anora dataset recipe: how this dataset is read and matched to the frame. Tracked in git;
+# `anora rebuild` replays it with the verdicts in matches/<key>.tsv. Codebook fields per column:
+# label, unit (of measure), direction, year, caveat (text, empty when not stated); count,
+# population, rate (true or false; rate: a rate or share, whose total means nothing) and
+# native_level (the level the value was really measured at) are left out until stated.
+# Nothing here is filled in by Anora.
+
+[source]
+file = "district_survey.csv"
+sha256 = "542db8966d7a075fc3f59d7be5fcb2fe4a644c2a28e38cefb03556bcbdf37799"
+format = "csv"
+rows = 48
+
+[match]
+level = 2
+key_column = "district"
+by = "name"
+parent_column = "province"
+
+[[columns]]
+name = "literacy_pct"
+label = "Literacy (made up for the sample)"
+unit = "percent of adults"
+direction = "higher is better"
+year = ""
+caveat = "made up for the sample"
+rate = true
+
+[[columns]]
+name = "rainfall_mm"
+label = "Rainfall (made up for the sample)"
+unit = "mm a year"
+direction = ""
+year = ""
+caveat = "made up for the sample"

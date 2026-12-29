@@ -1,0 +1,34 @@
+# The feature form. A draft for the public tracker, which opens with the public repository (decision 9). Until 1.0
+# the vision freezes new statistics (docs/VISION_1_0.md; docs/PLAN_1_0.md, "Rules for every task"), and outside code
+# waits for a signed contributor agreement (CONTRIBUTING.md). tests/unit/test_support_docs.py checks it.
+name: An idea
+description: Something Anora could do, or do differently.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Until 1.0 no new statistic is added, logged or on demand (docs/PLAN_1_0.md, "Rules for every task"). An idea is read either way; code in a pull request waits for a signed contributor agreement (CONTRIBUTING.md).
+  - type: textarea
+    id: need
+    attributes:
+      label: What you are trying to do
+      description: The task in your study, and where Anora stops you or slows you down.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What you do now instead
+      description: Another program, a script, by hand.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings, About ("This is Anora ..."), or what `anora --version` prints.

@@ -339,7 +339,8 @@ def fit_mepoisson(y, X, groups, off=None, nq: int = 30) -> dict:
     own default, 7 points adapted by mean and variance, is about 1e-4 from the integral in log likelihood. Fitted on
     X's variables centred and scaled to sd 1 (on their own units a variable of scale 1e4 stalled the search and
     skewed the finite-difference steps), b and its covariance mapped back. BFGS on (b, log s_u) from the Poisson fit,
-    then Newton on central differences; b's standard errors from that Hessian (Stata's OIM). With no variance between
+    then Newton on central differences; b's standard errors from the Hessian by central differences of step 1e-3
+    (Stata's OIM; at Newton's 1e-4 they moved by 1e-4 with the CPU's BLAS kernel). With no variance between
     groups (s_u below 1e-6, or a log likelihood gain under 1e-9) it is Poisson's fit, as Stata's. LR test against
     Poisson: chibar2(01). Returns {b, se, z, p, b_pois, sd_u, ll, ll_pois, lr, p_lr, n_groups, sizes, nq}.
     ValueError for fewer than 2 groups, X's first column not the constant, a rank-deficient X, or a Poisson fit that
@@ -377,8 +378,7 @@ def fit_mepoisson(y, X, groups, off=None, nq: int = 30) -> dict:
     if th[p] < np.log(1e-6) or lv - llp < 1e-9:
         b, V, su, lv = bp, Vp, 0.0, llp
     else:
-        if H is None:
-            H = _grad_hess(ll, th, 1e-4 * np.maximum(1, np.abs(th)))[1]
+        H = _grad_hess(ll, th, 1e-3 * np.maximum(1, np.abs(th)))[1]   # at 1e-4 they are mostly rounding
         b, V, su = th[:p], np.linalg.inv(-H)[:p, :p], float(np.exp(th[p]))
     b, V, bp = C @ b, C @ V @ C.T, C @ bp
     se = np.sqrt(np.diag(V))

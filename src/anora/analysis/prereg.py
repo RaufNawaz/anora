@@ -34,11 +34,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 import tomllib
 from pathlib import Path
 
 from anora import project as proj
-from anora.analysis.log import LOG, _is_v2, _raw, append_event, read_log, run_and_log
+from anora.analysis.log import LOG, _is_v2, _raw, aliases, along, append_event, read_log, run_and_log
 from anora.stats.run import bh, valid_spec
 
 PLAN = Path("analyses") / "plan.toml"
@@ -72,6 +73,15 @@ class PlanState(PlanError):
 
 class NoPlan(PlanError):
     """There is no analyses/plan.toml."""
+
+
+class PlanConflict(PlanState):
+    """plan.toml is no longer the version the writer read (another tab, Add to plan or the CLI changed it)."""
+
+
+# A check of the base and the write it guards, as one step for this process (the server's threads).
+_WRITING = threading.Lock()
+UNCHECKED = object()     # seal and amend called with no base (the CLI's): plan.toml as it is then
 
 
 # ---- plan.toml ------------------------------------------------------------------------------------
@@ -140,7 +150,7 @@ def _normal(d) -> dict:
         tid = t.get("id")
         if tid is not None and not (isinstance(tid, str) and _ID.fullmatch(tid)):
             raise PlanError(f"planned test {i}: id {tid!r} must be 1-40 letters, digits, - or _")
-        if tid in seen:
+        if tid is not None and tid in seen:     # new tests have none yet: _complete numbers them
             raise PlanError(f"two planned tests are called {tid}")
         seen.add(tid)
         cuts = t.get("cuts")
@@ -154,13 +164,33 @@ def _normal(d) -> dict:
 
 def read_plan(project_dir) -> dict | None:
     """analyses/plan.toml as a plan, None when there is none; PlanError when it cannot be read."""
+    return read_plan_and_sha256(project_dir)[0]
+
+
+def read_plan_and_sha256(project_dir) -> tuple[dict | None, str | None]:
+    """The plan and the SHA-256 of the bytes it was parsed from, from one read (GET /api/plan's pair: a write between
+    two reads would pair the old plan with the new file's hash, and a save from that base would pass)."""
     path = Path(project_dir) / PLAN
     if not path.is_file():
-        return None
+        return None, None
+    data = path.read_bytes()
     try:
-        return _normal(tomllib.loads(path.read_text(encoding="utf-8")))
+        return _normal(tomllib.loads(data.decode("utf-8"))), hashlib.sha256(data).hexdigest()
     except tomllib.TOMLDecodeError as e:
         raise PlanError(f"{PLAN.as_posix()} is not valid TOML: {e}") from None
+
+
+def file_sha256(project_dir) -> str | None:
+    """The SHA-256 of plan.toml's bytes, None when there is none: the base a writer read (GET /api/plan)."""
+    path = Path(project_dir) / PLAN
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
+def _same_base(project_dir, base_sha256: str | None) -> None:
+    """PlanConflict unless plan.toml is still the version read as base_sha256 (None: there was none)."""
+    if file_sha256(project_dir) != base_sha256:
+        raise PlanConflict(f"the plan changed since it was read ({PLAN.as_posix()}: another tab, Add to plan or "
+                           "`anora plan` wrote it); read it again and make the change there")
 
 
 def _write(project_dir, plan: dict) -> Path:
@@ -287,12 +317,18 @@ def remove_test(project_dir, id_: str) -> dict:
     return plan
 
 
-def replace_plan(project_dir, ctx, body) -> dict:
-    """The whole plan at once (PUT /api/plan), while unsealed."""
+def replace_plan(project_dir, ctx, body, base_sha256: str | None) -> tuple[dict, str]:
+    """The whole plan at once (PUT /api/plan), while unsealed, only over the version read: base_sha256 is the
+    file_sha256 the writer read (None: it saw no plan); PlanConflict, nothing written, when plan.toml differs now.
+    Returns the plan and the SHA-256 of the bytes written (the next base), not of plan.toml once the lock is let go."""
     _unsealed(project_dir)
+    _same_base(project_dir, base_sha256)
     plan = _complete(ctx, _normal(body))
-    _write(project_dir, plan)
-    return plan
+    with _WRITING:
+        _unsealed(project_dir)
+        _same_base(project_dir, base_sha256)
+        _write(project_dir, plan)
+    return plan, hashlib.sha256(to_toml(plan).encode("utf-8")).hexdigest()   # _write's bytes: UTF-8, LF
 
 
 # ---- sealing --------------------------------------------------------------------------------------
@@ -319,17 +355,22 @@ def _event(project_dir, plan: dict) -> dict:
             "blinding": {"on": plan["blind"], "outcomes": sorted(outcomes(plan))}, "plan": canonical(plan)}
 
 
-def seal(project_dir, ctx=None) -> dict:
-    """Seal the plan: canonical plan.toml, and a "plan-sealed" event in the log. Returns the event line."""
-    _unsealed(project_dir)
-    plan = read_plan(project_dir)
-    if plan is None or not plan["tests"]:
-        raise PlanError("there is nothing to seal: add a planned test first (`anora plan add`)")
-    plan = _complete(ctx, plan)
-    _write(project_dir, canonical(plan))
-    log = read_log(project_dir)
-    return append_event(project_dir, {"event": "plan-sealed", **_event(project_dir, plan),
-                                      "tests_before_seal": _tests_before(log, plan)})
+def seal(project_dir, ctx=None, base_sha256=UNCHECKED) -> dict:
+    """Seal the plan: canonical plan.toml, and a "plan-sealed" event in the log. Returns the event line. With
+    base_sha256 (the file_sha256 the sealer read), PlanConflict when plan.toml differs from it: what is sealed
+    is what was seen."""
+    with _WRITING:
+        _unsealed(project_dir)
+        if base_sha256 is not UNCHECKED:
+            _same_base(project_dir, base_sha256)
+        plan = read_plan(project_dir)
+        if plan is None or not plan["tests"]:
+            raise PlanError("there is nothing to seal: add a planned test first (`anora plan add`)")
+        plan = _complete(ctx, plan)
+        _write(project_dir, canonical(plan))
+        log = read_log(project_dir)
+        return append_event(project_dir, {"event": "plan-sealed", **_event(project_dir, plan),
+                                          "tests_before_seal": _tests_before(log, plan)})
 
 
 def _diff(old: dict, new: dict) -> dict:
@@ -347,9 +388,10 @@ def _diff(old: dict, new: dict) -> dict:
     return {"fields": fields, "added": sorted(set(n) - set(o)), "removed": sorted(set(o) - set(n)), "changed": changed}
 
 
-def amend(project_dir, reason: str, ctx=None, plan=None) -> dict:
+def amend(project_dir, reason: str, ctx=None, plan=None, base_sha256=UNCHECKED) -> dict:
     """Record a change to a sealed plan: plan (the API's), or plan.toml as edited on disk. A "plan-amended"
-    event with the previous hash, the reason and what changed. Returns the event line."""
+    event with the previous hash, the reason and what changed. Returns the event line. With base_sha256 (the
+    file_sha256 the writer read), PlanConflict when plan.toml differs from it, nothing written."""
     ev = _events(project_dir)
     if not ev:
         raise PlanState("the plan is not sealed: edit it freely, then `anora plan seal`")
@@ -362,12 +404,18 @@ def amend(project_dir, reason: str, ctx=None, plan=None) -> dict:
     old = ev[-1]["plan"]
     if plan_sha256(new) == ev[-1]["plan_sha256"]:
         raise PlanState("the plan is as sealed: there is nothing to amend")
-    _write(project_dir, canonical(new))
-    log = read_log(project_dir)
-    since = log[_tests_logged_before(project_dir, ev[-1]["hash"]):]  # the tests run under the plan replaced
-    return append_event(project_dir, {"event": "plan-amended", **_event(project_dir, new),
-                                      "previous_sha256": ev[-1]["plan_sha256"], "reason": reason.strip(), "changes": _diff(old, new),
-                                      "tests_since_last_seal": {"count": len(since), "ids": [x["id"] for x in since]}})
+    with _WRITING:
+        if base_sha256 is not UNCHECKED:
+            _same_base(project_dir, base_sha256)
+        if _events(project_dir)[-1]["hash"] != ev[-1]["hash"]:
+            raise PlanConflict("the plan was amended while this amendment was made; read it again")
+        _write(project_dir, canonical(new))
+        log = read_log(project_dir)
+        since = log[_tests_logged_before(project_dir, ev[-1]["hash"]):]  # the tests run under the plan replaced
+        return append_event(project_dir, {"event": "plan-amended", **_event(project_dir, new),
+                                          "previous_sha256": ev[-1]["plan_sha256"], "reason": reason.strip(),
+                                          "changes": _diff(old, new),
+                                          "tests_since_last_seal": {"count": len(since), "ids": [x["id"] for x in since]}})
 
 
 def _tests_logged_before(project_dir, line_hash: str) -> int:
@@ -450,12 +498,12 @@ def _key(id_) -> str:
 def labels(project_dir) -> dict[str, dict]:
     """Every logged test's label, keyed by json.dumps(id), against the plan in force when it was logged."""
     raw = _raw(Path(project_dir) / LOG)
-    out, current = {}, None
-    for o in raw[1:] if _is_v2(raw) else raw:
-        if o.get("type") == "event" and o.get("event") in SEALS:
-            current = o["plan"]
-        elif o.get("type", "test") == "test":  # a v1 line has no type and is a test
-            out[_key(o.get("id"))] = classify(o, current)
+    raw, alias, out = raw[1:] if _is_v2(raw) else raw, aliases(raw), {}
+    # The plan in force along each line's own ancestry: a merged branch's test never sees the other side's seal.
+    plans = along(raw, lambda plan, o: o["plan"] if o.get("type") == "event" and o.get("event") in SEALS else plan)
+    for o, current in zip(raw, plans, strict=True):
+        if o.get("type", "test") == "test" and "format" not in o:  # a v1 line has no type and is a test
+            out[_key(alias.get(o.get("hash"), o.get("id")))] = classify(o, current)
     return out
 
 

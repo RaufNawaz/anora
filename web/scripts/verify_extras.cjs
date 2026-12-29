@@ -1,7 +1,8 @@
 // Browser check of the conjecture extras (ResultExtras.tsx, Curve.tsx, Log.tsx's exports, Export.tsx),
-// against a running Anora server serving a THROWAWAY COPY of a Pakistan (OCHA) project: it imports two
-// made-up datasets, runs tests (the log grows), and writes replication packages into the copy's
-// build/exports/. Never point it at projects/pak-ocha itself. Not part of the build.
+// against a running Anora server serving a THROWAWAY COPY of a project: it imports two made-up datasets, runs tests
+// (the log grows), and writes replication packages into the copy's build/exports/. VERIFY_FIXTURE names the project's
+// fixture (web/scripts/fixture.cjs; by default a copy of Pakistan (OCHA), fixtures/pak-ocha.json). Never point it at
+// projects/pak-ocha itself. Not part of the build.
 //
 //   node web/scripts/verify_extras.cjs <server url> <screenshot folder> [label]
 //
@@ -9,11 +10,10 @@
 //   NODE_PATH=tools/goldens/node_modules node web/scripts/verify_extras.cjs http://127.0.0.1:8801/ /tmp/shots
 // The browser uses the real GPU (tools/perf/gpu_args.cjs), as verify.cjs does.
 //
-// Setup, through the API, as verify_conjecture.cjs: imports fixtures/pak_districts_test_values.csv and
-// fixtures/test_conjecture_values.csv unless the copy has them. Then at 1400x900 and 390x844 (a touch
-// screen), light and dark: draws a dataset column on the map, runs a test with province fixed effects
-// by keyboard (too few degrees of freedom left, so the server warns, and notes a leverage), and on its card sees "Read with care" under
-// the results table with the server's warnings exactly as worded, warnings before notes, and the
+// Setup, through the API, as verify_conjecture.cjs: imports the fixture's values and
+// outcome CSVs unless the copy has them. Then at 1400x900, light and dark: draws a dataset column on the map, runs a test with province fixed effects
+// by keyboard (too few degrees of freedom left, so the server warns, and notes a leverage), and on its card sees "Read with care" in
+// the plate's part D, above the results table, with the server's first three warnings exactly as worded, in its order, and the
 // correlations table with the server's figures and note; downloads the data CSV; turns the residual
 // map on (the map's choropleth, through window.__anoraMapDebug: the diverging tokens, symmetric classes
 // of the server's standardised residuals, the units outside the fit hatched; the legend "Residual
@@ -21,10 +21,14 @@
 // the test at every unit and sees the table with the test's own row marked; draws a small
 // specification curve (the plot, a point per specification, the one as tested marked, the summary as
 // the server's, nothing logged) and downloads its CSV; exports the log as CSV; re-runs the JSON export
-// (desktop, light); opens Export (from the command palette on a desktop, from the log on a phone),
-// sees the manifest as the server's, builds the package and downloads the zip, which holds a
-// README.md. No causal word, no console error, no sideways scroll. Exits 1 on any failure.
-const { chromium } = require("playwright");
+// (desktop, light); opens Export (from the command palette), sees the manifest as the server's, builds the package and
+// downloads the zip, which holds a README.md; types "moran" in the palette (the check registry's three checks found by
+// their words) and asks the residual correlogram from it. No causal word, no console error, no sideways scroll. At 390x844 (a touch
+// screen), light and dark, the phone is a reader (decision 12): a link to New test and one to the specification curve
+// each say they open on a larger screen (reader.cjs). Exits 1 on any failure.
+const launch = require("./launch.cjs");
+const token = require("./token.cjs");
+const { phoneReader } = require("./reader.cjs");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -44,9 +48,11 @@ if (!url || !outDir) {
 fs.mkdirSync(outDir, { recursive: true });
 const downloads = fs.mkdtempSync(path.join(os.tmpdir(), "anora-extras-"));
 
-const FIX1 = path.join(__dirname, "fixtures", "pak_districts_test_values.csv");
-const FIX2 = path.join(__dirname, "fixtures", "test_conjecture_values.csv");
-const LEVEL = 2;
+// The project's names come from VERIFY_FIXTURE (fixture.cjs; Pakistan's by default).
+const FX = require("./fixture.cjs");
+const FIX1 = FX.values.file;
+const FIX2 = FX.outcome.file;
+const LEVEL = FX.level;
 const Y = "test_outcome";
 const X = "test_value";
 const BASEMAP_HOST = "tiles.openfreemap.org";
@@ -87,7 +93,7 @@ const fn = (v, d = 3) => {
 async function api(method, p, body, raw) {
   const r = await fetch(new URL(p, url), {
     method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-    headers: { "X-Anora": "1", ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
+    headers: { ...(await token(url)), ...(raw || body === undefined ? {} : { "Content-Type": "application/json" }) },
   });
   const text = await r.text();
   if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${text}`);
@@ -98,7 +104,7 @@ async function importFixture(file, key, verdicts) {
   const have = await api("GET", "/api/datasets");
   if (have.some((d) => d.key === key && d.layer)) return ok(`${key}: already imported`);
   const pre = await api("POST", `/api/datasets?filename=${encodeURIComponent(path.basename(file))}`, undefined, fs.readFileSync(file));
-  await api("POST", `/api/datasets/${key}/match`, { sha256: pre.sha256, filename: pre.filename, level: LEVEL, key_column: "district", by: "name" });
+  await api("POST", `/api/datasets/${key}/match`, { sha256: pre.sha256, filename: pre.filename, level: LEVEL, key_column: FX.key_column, by: "name" });
   if (verdicts.length) await api("PUT", `/api/datasets/${key}/verdicts`, { verdicts });
   const t = await api("POST", `/api/datasets/${key}/import`);
   if (!t.layer || t.failed) throw new Error(`${key}: not imported: ${JSON.stringify(t.checks)}`);
@@ -107,14 +113,11 @@ async function importFixture(file, key, verdicts) {
 
 let column = null;
 async function setup() {
-  await importFixture(FIX1, "pak_districts_test_values", [
-    { source_key: "Muzafarabad", source_parent: "", unit_id: "PK107" },
-    { source_key: "Nowhere Test Place", source_parent: "", unit_id: null },
-  ]);
-  await importFixture(FIX2, "test_conjecture_values", []);
+  await importFixture(FIX1, FX.values.key, FX.verdicts);
+  await importFixture(FIX2, FX.outcome.key, []);
   const v = await api("GET", "/api/variables");
   for (const k of [X, Y]) if (!v.variables.some((x) => x.key === k)) throw new Error(`variable ${k} not in /api/variables`);
-  const d = (await api("GET", "/api/datasets")).find((x) => x.key === "pak_districts_test_values");
+  const d = (await api("GET", "/api/datasets")).find((x) => x.key === FX.values.key);
   column = { key: d.key, name: d.columns[0].name };
 }
 
@@ -201,7 +204,7 @@ async function runOne(browser, size, theme, n) {
     // --- a dataset column on the map first: the residual map must give it back -------------------
     await page.waitForSelector(".data-pick select", { timeout: 60000 });
     await page.locator(".data-pick select").selectOption(`${column.key}\u0000${column.name}`);
-    await page.waitForFunction(() => window.__anoraMapDebug?.state().choropleth?.level === 2, null, { timeout: 60000 });
+    await page.waitForFunction((l) => window.__anoraMapDebug?.state().choropleth?.level === l, LEVEL, { timeout: 60000 });
     await idle(page, ctx);
     const before = await choropleth();
     if (before?.palette !== "data") fail(ctx, `the dataset column: ${JSON.stringify(before)}`);
@@ -212,19 +215,22 @@ async function runOne(browser, size, theme, n) {
     await page.waitForSelector("[data-host=cj] .cj-form", { timeout: 60000 });
     await page.locator("#cj-statement").focus();
     await page.keyboard.type(statement);
-    await typeSelect(page, "#cj-unit", "District");
+    await typeSelect(page, "#cj-unit", FX.unit_label);
     await typeSelect(page, "#cj-y", Y);
     await typeSelect(page, "#cj-add-x", X);
     await page.locator("#cj-x-sign-0").focus();
     await page.keyboard.press("ArrowDown");
     await typeSelect(page, "#cj-x-tf-0", "log");
-    await typeSelect(page, "#cj-fe", "Province");
+    await typeSelect(page, "#cj-fe", FX.fe_label);
     const fe = await page.locator("#cj-fe").inputValue();
-    if (fe !== "province_or_territory") fail(ctx, `fixed effects ${fe}, want province_or_territory`);
+    if (fe !== FX.fe) fail(ctx, `fixed effects ${fe}, want ${FX.fe}`);
     await page.waitForFunction(() => !document.querySelector(".cj-form button[type=submit]")?.disabled, null, { timeout: 15000 })
       .catch(() => fail(ctx, `Record and test still disabled: ${lastStep}`));
+    const asked = (await api("GET", "/api/user")).asked;
     await page.locator(".cj-form button[type=submit]").focus();
     await page.keyboard.press("Enter");
+    // A person never asked answers the initials prompt first (PLAN_1_0 A9); "No initials" keeps the ids as they were.
+    if (!asked) await page.locator(".initials-prompt").getByRole("button", { name: /No initials/ }).click({ timeout: 15000 });
     await page.waitForSelector("[data-host=cj] .offprint", { timeout: 180000 });
     const id = await page.evaluate(() => /Test #([a-z0-9]+-\d+|\d+)/i.exec(document.querySelector("#cj-title")?.textContent ?? "")?.[1] ?? null);
     const server = (await api("GET", "/api/analyses")).entries.find((e) => String(e.id) === String(id));
@@ -239,10 +245,11 @@ async function runOne(browser, size, theme, n) {
       const care = art.querySelector(".cj-care");
       const corr = art.querySelector(".cj-corr");
       return {
-        under: !!(table && care && table.compareDocumentPosition(care) & Node.DOCUMENT_POSITION_FOLLOWING)
-          && care.previousElementSibling === table.closest(".cj-table-wrap"),
+        // in the plate's part D, above the result in full (PLAN_1_0 0.3)
+        under: !!(table && care && care.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING) && !!care.closest(".plate .plate-d"),
         title: care?.querySelector("h4")?.textContent,
-        flags: [...(care?.querySelectorAll(".cj-flag") ?? [])].map((li) => ({
+        // the server's flags; the uncounted Exploratory line (a project with a sealed plan, as the sample) is not one
+        flags: [...(care?.querySelectorAll(".cj-flag:not(.cj-flag-exploratory)") ?? [])].map((li) => ({
           severity: li.classList.contains("cj-flag-warning") ? "warning" : "note",
           icon: !!li.querySelector("svg.cj-flag-icon"), text: li.textContent,
         })),
@@ -252,14 +259,14 @@ async function runOne(browser, size, theme, n) {
         csv: art.querySelector(".cj-data-csv")?.getAttribute("href"),
       };
     });
-    const sorted = [...server.flags.filter((f) => f.severity === "warning"), ...server.flags.filter((f) => f.severity !== "warning")];
-    if (!card.under) fail(ctx, "Read with care is not directly under the results table");
+    const sorted = server.flags.slice(0, 3);   // the server's order (decision 20), the first three shown
+    if (!card.under) fail(ctx, "Read with care is not in the plate's part D, above the results table");
     else if (card.title !== "Read with care") fail(ctx, `the list's title: ${card.title}`);
     else if (!server.flags.some((f) => f.severity === "warning") || !server.flags.some((f) => f.severity === "note")) fail(ctx, `the server gave not both a warning and a note: ${JSON.stringify(server.flags)}`);
     else if (card.flags.length !== sorted.length || card.flags.some((f, i) => f.severity !== sorted[i].severity || !f.icon || !f.text.endsWith(sorted[i].text)
       || !f.text.includes(server.names[server.terms.findIndex((t) => t.role === "x" && t.key === sorted[i].term)]))) {
       fail(ctx, `flags ${JSON.stringify(card.flags)}; the server's ${JSON.stringify(sorted)}`);
-    } else ok(`Read with care under the table: ${card.flags.map((f) => f.severity).join(", ")}, each as the server words it`);
+    } else ok(`Read with care in the plate: ${card.flags.map((f) => f.severity).join(", ")}, each as the server words it`);
     const corrWant = server.corr.map((c) => [c.name, fn(c.r), fp(c.pr), fn(c.rho), fp(c.ps)]);
     if (JSON.stringify(card.corrHead) !== JSON.stringify(["Term", "Pearson r", "p", "Spearman ρ", "p"])) fail(ctx, `correlations head ${JSON.stringify(card.corrHead)}`);
     else if (JSON.stringify(card.corrRows) !== JSON.stringify(corrWant)) fail(ctx, `correlations ${JSON.stringify(card.corrRows)}; the server's ${JSON.stringify(corrWant)}`);
@@ -298,7 +305,7 @@ async function runOne(browser, size, theme, n) {
     } else ok(`residual map: classes ${JSON.stringify(counts)} in ${JSON.stringify(res.colours)}, ${res.noData} units hatched`);
     if (tokens.some((t) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(t.slice(i, i + 2), 16)); return r > g + 30 && b > g + 30; })) fail(ctx, `a violet in the diverging palette: ${tokens}`);
     const legend = (await page.locator(".legend").innerText()).replace(/\s+/g, " ");
-    const lmiss = ["Residual (SD)", "below −1.5", "−0.5 to 0.5", "above 1.5", "Not in the test", `Test #${id}`].filter((t) => !legend.includes(t));
+    const lmiss = ["Residual (SD)", "below −1.5", "−0.5 to 0.5", "above 1.5", "Not in the test", `Test #${id}: ${units.what ?? "(no what from GET /units)"}, over the residuals' standard deviation`].filter((t) => !legend.includes(t));
     if (lmiss.length) fail(ctx, `legend "${legend}" lacks ${JSON.stringify(lmiss)}`);
     else ok(`legend "${legend}"`);
     if (!(await toggle.getAttribute("aria-pressed") === "true")) fail(ctx, "the toggle is not pressed with the map on");
@@ -468,6 +475,21 @@ async function runOne(browser, size, theme, n) {
     await page.locator("#export-panel .export-build").focus();
     await page.keyboard.press("Escape");
     if (await page.locator("#export-panel").count()) fail(ctx, "Esc did not close the export sheet");
+
+    // Every check in the registry is found by its words (PLAN_1_0 0.2): "moran" finds three; one chosen is asked.
+    if (!phone) {
+      await page.keyboard.press("Control+k");
+      const input = page.locator("dialog.palette[open] .palette-search input");
+      await input.fill("moran");
+      const moran = await page.locator(".palette-item", { hasText: "Residual correlogram" }).first().waitFor({ timeout: 10000 })
+        .then(() => page.locator(".palette-item .palette-label").allTextContents(), () => []);
+      if (!["LM tests for lag and error", "Residual correlogram", "Where the residuals cluster (local Moran)"].every((w) => moran.includes(w))) fail(ctx, `"moran" finds ${JSON.stringify(moran)}`);
+      else ok(`"moran" finds ${JSON.stringify(moran)}`);
+      await input.fill("residual correlogram");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.querySelector("[data-host=cj] .plate-all[open] [data-check=correlogram] .cj-table"), null, { timeout: 60000 })
+        .then(() => ok("the palette's Residual correlogram opened All checks and asked it"), () => fail(ctx, "the palette's check asked nothing"));
+    }
   } finally {
     if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);
     else ok("no console errors");
@@ -482,14 +504,15 @@ async function runOne(browser, size, theme, n) {
     console.log(`setup failed: ${e.message}`);
     process.exit(1);
   }
-  const browser = await chromium.launch({ args: require("../../tools/perf/gpu_args.cjs") });
+  const browser = await launch({ gpu: true });
   let n = 0;
   try {
     contexts: for (const size of SIZES) {
       for (const theme of THEMES) {
         const ctx = `${size.name}-${theme}`;
         try {
-          await within(runOne(browser, size, theme, n++), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
+          await within(size.name === "phone" ? phoneReader(browser, url, size, theme, ["test", "curve"], { ok, fail, outDir })
+            : runOne(browser, size, theme, n++), CONTEXT_LIMIT_MS, () => `${ctx}, last step: ${lastStep}`);
         } catch (e) {
           fail(ctx, e.message.split("\n")[0]);
           if (e.message.startsWith("timed out")) break contexts;

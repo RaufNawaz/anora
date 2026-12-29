@@ -62,20 +62,21 @@ def test_the_chain_is_intact_after_appends_and_hides(root):
     assert after.startswith(before)                         # hiding appends, never rewrites
     raw = [json.loads(x) for x in lines(root) if x]
     assert raw[0]["format"] == "anora-log" and raw[0]["v"] == 2 and raw[0]["prev"] == ZERO
-    assert [x.get("type") for x in raw] == [None, "test", "test", "event", "event"]
+    assert [x.get("type") for x in raw] == [None, "event", "test", "test", "event", "event"]
+    assert raw[1]["event"] == "opened-by" and raw[1]["version"] == lg.build()["version"]
     assert all(x["prev"] == y["hash"] for y, x in itertools.pairwise(raw))
     assert raw[-1]["event"] == "hide" and raw[-1]["of"] == e2["id"] and raw[-1]["hidden"] is True
-    assert all(x["by"] == sp.tid(root, 1).rsplit("-", 1)[0] for x in raw)
-    t = raw[1]
+    assert all(x["by"] == lg.author(root) for x in raw)
+    t = raw[2]
     assert len(t["dataIdFull"]) == 64 and t["dataId"] == t["dataIdFull"][:14] == e1["dataId"]
     assert [e.get("cleared") for e in lg.read_log(root)] == [True, True]
     ok, out = verify(root / lg.LOG)
-    assert ok and out[0] == f"intact: 5 lines, last hash {raw[-1]['hash']}"
+    assert ok and out[0] == f"intact: 6 lines, last hash {raw[-1]['hash']}"
 
 
 def test_editing_any_byte_of_any_line_is_detected_at_that_line(tmp_path):
     text = small_log(tmp_path)
-    assert check(text)[0] and check(text)[1][0].startswith("intact: 6 lines")
+    assert check(text)[0] and check(text)[1][0].startswith("intact: 7 lines")
     for k, line in enumerate(text):
         for j, ch in enumerate(line):
             bad = text.copy()
@@ -91,10 +92,10 @@ def test_deleting_a_line_is_detected_and_the_last_one_by_the_anchor(tmp_path):
         assert not ok and out[0].startswith(f"broken at line {k + 1}:"), (k, out)
     last = json.loads(text[-1])["hash"]
     ok, out = check(text[:-1], anchor=last)               # the chain alone cannot see the end cut off
-    assert not ok and out[0].startswith("intact: 5 lines") and out[1] == f"anchor {last} is not in the chain"
+    assert not ok and out[0].startswith("intact: 6 lines") and out[1] == f"anchor {last} is not in the chain"
     second = json.loads(text[1])["hash"]
     ok, out = check(text, anchor=second.upper())
-    assert ok and out[1] == "anchor found at line 2; 4 lines came after it"
+    assert ok and out[1] == "anchor found at line 2; 5 lines came after it"
     assert check([x + "\r" for x in text])[0]              # a CRLF checkout still verifies
 
 
@@ -192,12 +193,12 @@ def test_the_package_carries_the_log_verbatim_and_its_checker(root):
     # -I: the checker needs nothing but the standard library, not even Anora on the path.
     p = subprocess.run([sys.executable, "-I", str(res / "verify_log.py")], check=False, capture_output=True,
                        text=True, cwd=out, timeout=60)
-    assert p.returncode == 0 and p.stdout.startswith("intact: 2 lines, last hash "), p.stdout + p.stderr
+    assert p.returncode == 0 and p.stdout.startswith("intact: 3 lines, last hash "), p.stdout + p.stderr
     text = (res / "log.jsonl").read_text(encoding="utf-8")
     (res / "log.jsonl").write_text(text.replace('"n":36', '"n":35', 1), encoding="utf-8", newline="\n")
     p = subprocess.run([sys.executable, "-I", str(res / "verify_log.py")], check=False, capture_output=True,
                        text=True, cwd=out, timeout=60)
-    assert p.returncode == 1 and p.stdout.startswith("broken at line 2: its content does not match its hash")
+    assert p.returncode == 1 and p.stdout.startswith("broken at line 3: its content does not match its hash")
 
 
 def test_match_verdicts_record_who(tmp_path, monkeypatch):
@@ -232,3 +233,87 @@ def test_log_adjust_prints_each_term(root, capsys):
     q = next(v for v in want["adjusted"][str(a["id"])] if v is not None)
     assert f"#{a['id']}  " in out and f"holm {q:.4f}" in out
     assert cli.main(["log", "adjust", "--method", "hochberg", "--project", str(root)]) != 0
+
+
+def test_a_rerun_is_chained_as_an_event(root):
+    """PLAN_1_0 F10: each local run of a test's code appends a "rerun" event; the chain verifies and the tests read
+    as before."""
+    from anora.analysis import jobs as jb
+    ctx = project_context_for(root)
+    e = lg.run_and_log(root, ctx, sp.spec())
+    view = lg.read_log(root)
+    res = jb.run_local(root, jb.ContextCache(root).get()[0], e, "python")
+    assert res["ok"] and lg.read_log(root) == view
+    [ev] = lg.events(root, "rerun")
+    assert {k: ev[k] for k in ("of", "lang", "version", "ok", "worst")} == {
+        "of": e["id"], "lang": "python", "version": res["program"]["version"], "ok": True, "worst": res["worst"]}
+    assert cli.main(["log", "verify", "--project", str(root)]) == 0
+
+
+_APPENDER = """
+import sys
+from anora.analysis import log as lg
+root = sys.argv[1]
+for _ in range(200):
+    with lg.writing(root):     # run_and_log's step: the next id and its append under one lock
+        lg.append(root, {"id": lg._next_id(lg.read_log(root), "w"), "ts": "2026-12-26T00:00:00.000Z", "terms": [],
+                         "by": "w"})
+"""
+
+
+def test_two_processes_appending_at_once_keep_one_chain(tmp_path):
+    """PLAN_1_0 F11: every append holds build/log.lock as well as the thread lock, so two processes (the server and a
+    script) appending at the same moment neither fork the chain nor take the same id."""
+    import os
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    procs = [subprocess.Popen([sys.executable, "-c", _APPENDER, str(tmp_path)], env=env) for _ in range(2)]
+    assert [p.wait(timeout=300) for p in procs] == [0, 0]
+    raw = [json.loads(x) for x in lines(tmp_path) if x]
+    assert len(raw) == 402 and raw[1]["event"] == "opened-by" and len({x["id"] for x in raw[2:]}) == 400
+    assert verify(tmp_path / lg.LOG)[0] is True
+    assert (tmp_path / "build" / "log.lock").is_file()
+
+
+def test_a_new_build_says_so_with_its_first_line_and_reading_writes_nothing(root, monkeypatch, capsys):
+    """PLAN_1_0 A12: the first line a build appends to a log whose last "opened-by" event names another build is
+    preceded by one "opened-by" event; the second append adds none; opening, reading and verifying write nothing."""
+    ctx = project_context_for(root)
+    lg.run_and_log(root, ctx, sp.spec())
+    before = (root / lg.LOG).read_bytes()
+    view = lg.read_log(root)
+    client = TestClient(create_app(root), base_url=BASE)            # anora open, and what the page reads first
+    for url in ("/api/project", "/api/analyses"):                  # /api/analyses verifies the chain too
+        assert client.get(url).status_code == 200
+    lg.read_log(root), lg.log_bh(root), verify(root / lg.LOG)
+    assert cli.main(["log", "verify", "--project", str(root)]) == 0
+    assert (root / lg.LOG).read_bytes() == before
+    monkeypatch.setattr(lg, "build", lambda: {"version": "9.9.9", "commit": "abc1234", "lock": "0123456789ab"})
+    e = lg.run_and_log(root, ctx, sp.spec(se="classical"))
+    new = [json.loads(x) for x in (root / lg.LOG).read_bytes()[len(before):].decode("utf-8").splitlines()]
+    assert [x.get("event") or x["type"] for x in new] == ["opened-by", "test"]
+    assert {k: new[0][k] for k in ("version", "commit", "lock")} == {"version": "9.9.9", "commit": "abc1234",
+                                                                    "lock": "0123456789ab"}
+    lg.set_hidden(root, e["id"])                                    # the second append by the same build: none
+    assert [o["event"] for o in lg.events(root, "opened-by")][-1:] == ["opened-by"]
+    assert len(lg.events(root, "opened-by")) == 2
+    assert [x.get("id") for x in lg.read_log(root)] == [v["id"] for v in view] + [e["id"]]
+    capsys.readouterr()
+    assert cli.main(["log", "verify", "--project", str(root)]) == 0
+
+
+def test_a_release_build_names_its_commit_and_lock_in_the_event(root, monkeypatch):
+    """PLAN_1_0 A12 with A2: the event's commit and lock are the release's anora/_build.py (write_build.py's COMMIT and
+    LOCK, whole), so a wheel's first append says which commit and uv.lock wrote from there on; a checkout's are null."""
+    import anora
+    monkeypatch.setitem(sys.modules, "anora._build", None)              # as in a checkout: no _build.py
+    monkeypatch.delattr(anora, "_build", raising=False)
+    assert {k: lg.build()[k] for k in ("commit", "lock")} == {"commit": None, "lock": None}
+    built = SimpleNamespace(COMMIT="0123456789abcdef0123456789abcdef01234567", LOCK="ab" * 32)
+    monkeypatch.setitem(sys.modules, "anora._build", built)
+    monkeypatch.setattr(anora, "_build", built, raising=False)
+    before = (root / lg.LOG).read_bytes() if (root / lg.LOG).exists() else b""
+    lg.run_and_log(root, project_context_for(root), sp.spec())
+    new = [json.loads(x) for x in (root / lg.LOG).read_bytes()[len(before):].decode("utf-8").splitlines()]
+    ev = [x for x in new if x.get("event") == "opened-by"]
+    assert len(ev) == 1 and (ev[0]["commit"], ev[0]["lock"]) == (built.COMMIT, built.LOCK)
+    assert verify(root / lg.LOG)[0] is True

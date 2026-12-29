@@ -124,11 +124,13 @@ def _method(r: rc.Recipe, extensive: bool) -> str:
 
 def add_polygons(project: proj.Project, path, *, key: str, id_column: str, extensive=(), intensive=(),
                  polygons=None, layer: str | None = None, filename: str | None = None,
-                 polygons_filename: str | None = None, sheet: str | None = None) -> rc.ImportResult:
+                 polygons_filename: str | None = None, sheet: str | None = None, encoding: str | None = None,
+                 delimiter: str | None = None, decimal: str | None = None) -> rc.ImportResult:
     """Pin the file (and `polygons`, when the values are in a separate table) as dataset `key`,
     interpolate the `extensive` and `intensive` columns onto every unit and hexagon, and write the
-    recipe, the checks and, when nothing FAILs, the layer. Raises IngestError for a bad argument or
-    an unreadable file; nothing is written then."""
+    recipe, the checks and, when nothing FAILs, the layer. `encoding`, `delimiter`, `decimal`: the
+    values table's reading, when it is a CSV (recipe.reading). Raises IngestError for a bad argument
+    or an unreadable file; nothing is written then."""
     check_key(key)
     if key in rc.RESERVED_KEYS:
         raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
@@ -153,7 +155,8 @@ def add_polygons(project: proj.Project, path, *, key: str, id_column: str, exten
     r = rc.Recipe(key=key, file=name, sha256="", format=fmt, rows=0, level=None, key_column="", by="",
                   kind="polygons", sheet=(sheet or sheet_names(path, name)[0]) if fmt == "xlsx" else "",
                   options={"id_column": id_column, "extensive": extensive, "intensive": intensive,
-                           "layer": layer or "", "polygons_file": pname or "", "polygons_sha256": ""})
+                           "layer": layer or "", "polygons_file": pname or "", "polygons_sha256": ""},
+                  dialect=rc.reading(project, key, path, fmt, encoding, delimiter, decimal))
     gdf, table = _read(r, Path(path), Path(polygons) if polygons is not None else None)
     for what, df in (("polygons", gdf), ("table", table)):
         if df is None:
@@ -181,7 +184,7 @@ def _read(r: rc.Recipe, path: Path, polygons: Path | None):
     if polygons is None:
         return read_polygons(path, r.file, r.options.get("layer") or None), None
     return (read_polygons(polygons, r.options["polygons_file"], r.options.get("layer") or None),
-            read_table(path, r.format, r.file, r.sheet or None))
+            read_table(path, r.format, r.file, r.sheet or None, r.dialect))
 
 
 def replay(project: proj.Project, r: rc.Recipe) -> rc.ImportResult:
@@ -223,7 +226,7 @@ def compute(project: proj.Project, r: rc.Recipe, gdf: gpd.GeoDataFrame, table: p
         row_of = np.array([where.get(x, -1) for x in ids])   # -1: a polygon with no table row
     vals, bad = {}, []
     for c in cols:
-        v, cells = numeric_column(source[c])
+        v, cells = numeric_column(source[c], r.dialect.decimal)
         bad += [f"{c!r} row {i} {t!r}" for i, t in cells]
         v = v.to_numpy()
         vals[c] = np.where(row_of >= 0, v[np.maximum(row_of, 0)] if len(v) else np.nan, np.nan)

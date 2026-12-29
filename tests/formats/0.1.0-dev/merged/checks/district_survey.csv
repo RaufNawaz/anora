@@ -1,0 +1,11 @@
+check,measured,reference,result,detail
+rows_read,48 rows read from district_survey.csv,SHA-256 542db8966d7a075fc3f59d7be5fcb2fe4a644c2a28e38cefb03556bcbdf37799,pass,
+keys,0 rows without a key in 'district',"every row has a key (rows numbered from 1, the header not counted)",pass,
+values,0 cells not a number,"columns literacy_pct, rainfall_mm; empty, NA and . are missing values",pass,
+matched_exact,"46 keys matched exactly (0 by code, 46 by name)","48 distinct keys; by name, district (level 2)",pass,
+confirmed,0 keys confirmed by a person,each confirmed one by one; saved in matches/district_survey.tsv,pass,
+excluded,0 keys rejected by a person and left out,rejected keys are not used,pass,
+unmatched,"2 keys unmatched: 'Hakam' (Dehepal), 'Trikra' (Duvonaa)",confirm a unit or reject each key,FAIL,'Hakam' (Dehepal); 'Trikra' (Duvonaa)
+ambiguous,0 keys ambiguous,"a name several units carry: confirm one, or give a parent-name column",pass,
+one_row_per_unit,0 units with two or more source rows,rows on one unit are never summed,pass,
+coverage,46 of 48 districts have a row,units without a row have no value (shown as no data),pass,

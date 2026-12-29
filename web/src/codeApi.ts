@@ -1,7 +1,7 @@
 // The Code view's calls (Code.tsx): every /api/code route of src/anora/server/code_routes.py, typed as
 // docs/PLAN_WORKBENCH_CONTRACT.md fixes them. Reads go through api.ts's get, changes through its send
-// (the X-Anora header the server's write guard asks for); DELETE, which send does not take, through its request.
-import { get, request, send } from "./api";
+// (the launch's token the server's write guard asks for); DELETE, which send does not take, through its request.
+import { apiUrl, get, request, send, WRITE_TOKEN } from "./api";
 
 export type CodeLanguage = "stata" | "r" | "python";
 
@@ -95,26 +95,26 @@ const q = encodeURIComponent;
 
 /** Every /api/code route by name. */
 export const codeApi = {
-  state: () => get<CodeState>("/api/code/state"),
-  setLanguage: (language: CodeLanguage) => send<CodeState>("PUT", "/api/code/language", { language }),
-  tree: () => get<{ entries: CodeEntry[] }>("/api/code/tree"),
-  read: (path: string) => get<CodeFile>(`/api/code/file?path=${q(path)}`),
-  /** Refused (409) when `base_sha256` is not the file's hash on disk now; null writes regardless. */
+  state: () => get<CodeState>(apiUrl("/api/code/state")),
+  setLanguage: (language: CodeLanguage) => send<CodeState>("PUT", apiUrl("/api/code/language"), { language }),
+  tree: () => get<{ entries: CodeEntry[] }>(apiUrl("/api/code/tree")),
+  read: (path: string) => get<CodeFile>(apiUrl(`/api/code/file?path=${q(path)}`)),
+  /** Refused (409) when `base_sha256` is not the file's hash on disk now; null: there was no file. */
   write: (path: string, text: string, base_sha256: string | null) =>
-    send<{ path: string; sha256: string }>("PUT", "/api/code/file", { path, text, base_sha256 }),
+    send<{ path: string; sha256: string }>("PUT", apiUrl("/api/code/file"), { path, text, base_sha256 }),
   /** A new file with its table lines written for `unit`; `unit` null makes a note. */
-  create: (path: string, unit: string | null) => send<CodeFile>("POST", "/api/code/file", { path, unit }),
-  rename: (from: string, to: string) => send<{ path: string }>("POST", "/api/code/rename", { from, to }),
+  create: (path: string, unit: string | null) => send<CodeFile>("POST", apiUrl("/api/code/file"), { path, unit }),
+  rename: (from: string, to: string) => send<{ path: string }>("POST", apiUrl("/api/code/rename"), { from, to }),
   /** The answer is 204, read as text (empty), not JSON. */
-  remove: (path: string) => request<string>("DELETE", `/api/code/file?path=${q(path)}`, { headers: { "X-Anora": "1" } }, null, true),
-  run: (path: string) => send<{ id: string }>("POST", "/api/code/run", { path }),
-  runResult: (id: string) => get<CodeRun>(`/api/code/runs/${q(id)}`),
-  keep: (run: string, picks: Pick[]) => send<{ kept: string[] }>("POST", "/api/code/keep", { run, picks }),
+  remove: (path: string) => request<string>("DELETE", apiUrl(`/api/code/file?path=${q(path)}`), { headers: { "X-Anora": WRITE_TOKEN } }, null, true),
+  run: (path: string) => send<{ id: string }>("POST", apiUrl("/api/code/run"), { path }),
+  runResult: (id: string) => get<CodeRun>(apiUrl(`/api/code/runs/${q(id)}`)),
+  keep: (run: string, picks: Pick[]) => send<{ kept: string[] }>("POST", apiUrl("/api/code/keep"), { run, picks }),
   /** With `write` false nothing is written: the diff to show. With `write` true, `base_sha256` is the main
    * file's hash the diff was made against, so a change on disk in between is refused. */
   addToMain: (path: string, write: boolean, base_sha256: string | null) =>
-    send<MainDiff>("POST", "/api/code/add-to-main", { path, write, base_sha256 }),
-  runAll: () => send<{ ids: string[] }>("POST", "/api/code/run-all"),
+    send<MainDiff>("POST", apiUrl("/api/code/add-to-main"), { path, write, base_sha256 }),
+  runAll: () => send<{ ids: string[] }>("POST", apiUrl("/api/code/run-all")),
 };
 
 /** Ask after a run until it is done or failed (or `stop` says the asker is gone: null). */

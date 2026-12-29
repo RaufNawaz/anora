@@ -4,16 +4,19 @@
 // in the adjustment's family, and the list says how many are hidden.
 import { useEffect, useRef, useState } from "react";
 import { Download, FileUp, Package } from "lucide-react";
-import { api, logExportUrl, pollJob, type AdjustMethod, type Adjusted, type Analyses, type Job, type TestId, type Variables } from "./api";
-import { capitalise, count, plural } from "./format";
+import { api, logExportUrl, MAX_UPLOAD_BYTES, pollJob, type AdjustMethod, type Adjusted, type Analyses, type Job, type TestId, type Variables } from "./api";
+import { capitalise, count, megabytes, plural } from "./format";
 import { Failure } from "./Panels";
 import { Markdown } from "./Paper";
+import { CourseSees, useSeesTitle } from "./Course";
 import { fn, fp, signVerdict } from "./ResultCard";
 import { toast } from "./Toasts";
 
 const FORMATS = [{ f: "csv", name: "CSV" }, { f: "md", name: "Markdown" }, { f: "json", name: "JSON" }] as const;
 /** The last palette request to re-run a file that was acted on. */
 let rerunActed = 0;
+/** The last phone's Review acted on: the log remounts as the reader moves between tabs, and must not open it again. */
+let reviewActed = 0;
 
 /** The log view: hide (POST /api/analyses/{id}/hide), adjusted p (GET /api/analyses/adjust), re-run a file (POST /api/analyses/rerun), review. */
 export default function Log(props: {
@@ -25,8 +28,11 @@ export default function Log(props: {
   onExport: () => void;
   /** A palette request to choose a JSON file to re-run. */
   rerun?: number;
+  /** The phone's Review (decision 12): open the review sheet and bring it into view. */
+  review?: number;
 }) {
   const { log } = props;
+  const sees = useSeesTitle();
   const [showHidden, setShowHidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(null);
@@ -54,6 +60,8 @@ export default function Log(props: {
 
   async function rerun(f: File) {
     setError(null);
+    // Over the server's limit it would be refused unread (app.py's WriteGuard), where the browser shows only a failed connection.
+    if (f.size > MAX_UPLOAD_BYTES) return setError(`${f.name} is ${megabytes(f.size)}, over the ${megabytes(MAX_UPLOAD_BYTES)} limit for a file added in the page: split its list of specifications into smaller files and re-run each.`);
     try {
       const { job: id } = await api.rerun(f);
       props.announce(`Re-running the specifications in ${f.name}.`);
@@ -77,6 +85,8 @@ export default function Log(props: {
   }
   const unitName = (k: string) => props.vars?.units.find((u) => u.key === k)?.name ?? k;
   const rows = log.entries.filter((e) => showHidden || !e.cleared);
+  /** Tests with too few residual degrees of freedom for a p: they join no Benjamini–Hochberg family (stats/run.py bh). */
+  const noP = log.entries.filter((e) => e.few && !e.error).length;
 
   async function toggle(id: TestId, hidden: boolean) {
     setError(null);
@@ -93,7 +103,8 @@ export default function Log(props: {
     <section className="cj-log" aria-labelledby="cj-log-title">
       <h3 id="cj-log-title" className="visually-hidden">Every test, in order</h3>
       <p className="note cj-log-sum">{plural(log.n, "test")} in the log{log.hidden ? ` (${count(log.hidden)} hidden, still counted)` : ""};{" "}
-        <span className="cj-m">{plural(log.m, "distinct hypothesis", "distinct hypotheses")}</span> in the Benjamini–Hochberg family, which every
+        <span className="cj-m">{plural(log.m, "distinct hypothesis", "distinct hypotheses")}</span> in the Benjamini–Hochberg family{noP
+          ? ` (a test without a p joins none: ${plural(noP, "test")} here)` : ""}, which every
         adjusted p below is computed over. The log is the project's analyses/log.jsonl.</p>
       <Chain chain={log.chain} announce={props.announce} />
       <div className="cj-actions cj-log-export" role="group" aria-label="Export and re-run">
@@ -133,6 +144,7 @@ export default function Log(props: {
         <label className="choice cj-show-hidden"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> Show
           hidden tests</label>
       )}
+      <CourseSees />
       {!rows.length ? <p className="note">{log.n ? "Every test is hidden." : "No test has been run in this project yet."}</p> : (
         <div className="cj-table-wrap" tabIndex={0} role="region" aria-label="The analysis log">
           <table className="cj-table cj-log-table">
@@ -167,7 +179,7 @@ export default function Log(props: {
               const actions = (rowSpan?: number) => (
                 <td className="cj-log-actions" rowSpan={rowSpan}>
                   <button type="button" className="link" onClick={() => props.onOpen(e.id)}>Open<span className="visually-hidden"> test #{e.id}</span></button>
-                  <button type="button" className="link" onClick={() => void toggle(e.id, !e.cleared)}>
+                  <button type="button" className="link" title={sees} onClick={() => void toggle(e.id, !e.cleared)}>
                     {e.cleared ? "Show" : "Hide"}<span className="visually-hidden"> test #{e.id}</span></button>
                 </td>
               );
@@ -197,15 +209,22 @@ export default function Log(props: {
           </table>
         </div>
       )}
-      <ReviewSince />
+      <ReviewSince ask={props.review} />
     </section>
   );
 }
 
 /** The co-author review sheet (anora.analysis.review): what was added to the log and the match verdicts since a
  * git commit, ORIG_HEAD after a pull. */
-function ReviewSince() {
+function ReviewSince(props: { ask?: number }) {
   const [ref, setRef] = useState("ORIG_HEAD");
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!props.ask || props.ask <= reviewActed || !box.current) return;
+    reviewActed = props.ask;
+    box.current.open = true;
+    box.current.scrollIntoView({ block: "start" });
+  }, [props.ask]);
   const [md, setMd] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -222,7 +241,7 @@ function ReviewSince() {
     }
   }
   return (
-    <details className="cj-more cj-review">
+    <details ref={box} className="cj-more cj-review">
       <summary>What co-authors added since a commit</summary>
       <form className="cj-form cj-review-form" onSubmit={(e) => { e.preventDefault(); if (!busy && ref.trim()) void show(); }}>
         <div className="field">

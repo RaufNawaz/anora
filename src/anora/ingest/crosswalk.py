@@ -271,8 +271,7 @@ def _compute(project: proj.Project, key: str, meta: dict, gdf, targets) -> Cross
 
 def _write_rows(path: Path, rows: list[dict]) -> None:
     """Write rows as the tracked TSV: LF endings, floats to 12 significant digits so diffs stay stable."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
+    with proj.atomic(path, newline="") as f:             # whole or not at all
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
         w.writerow(COLUMNS)
         for r in rows:
@@ -367,10 +366,12 @@ def _method(o: dict, meta: dict, level_name: str, extensive: bool, population: s
 
 def add_bridged(project: proj.Project, path, *, key: str, crosswalk: str, key_column: str, by: str = "name",
                 extensive=(), intensive=(), weights: str = "area", filename: str | None = None,
-                sheet: str | None = None) -> rc.ImportResult:
+                sheet: str | None = None, encoding: str | None = None, delimiter: str | None = None,
+                decimal: str | None = None) -> rc.ImportResult:
     """Pin the table as dataset `key`, match its `key_column` to the old units of `crosswalk`
     (replaying saved verdicts), and bridge its `extensive` and `intensive` columns onto the
-    frame's units. Raises IngestError for a bad argument or an unreadable file."""
+    frame's units. `encoding`, `delimiter`, `decimal`: a CSV's reading (recipe.reading). Raises
+    IngestError for a bad argument or an unreadable file."""
     check_key(key)
     if key in rc.RESERVED_KEYS:
         raise IngestError(f"dataset key {key!r} is reserved; choose another with --name")
@@ -390,7 +391,8 @@ def add_bridged(project: proj.Project, path, *, key: str, crosswalk: str, key_co
         raise IngestError(f"crosswalk {crosswalk} has no names (it was built without --name): match by code")
     name = safe_filename(filename or Path(path).name)
     fmt = detect_format(name)
-    df = read_table(path, fmt, name, sheet)
+    dialect = rc.reading(project, key, path, fmt, encoding, delimiter, decimal)
+    df = read_table(path, fmt, name, sheet, dialect)
     have = [str(c) for c in df.columns]
     miss = [c for c in [key_column, *extensive, *intensive] if c not in have]
     if miss:
@@ -405,7 +407,7 @@ def add_bridged(project: proj.Project, path, *, key: str, crosswalk: str, key_co
                   by=by, kind="bridged", sheet=(sheet or sheet_names(path, name)[0]) if fmt == "xlsx" else "",
                   options={"crosswalk": crosswalk, "crosswalk_sha256": xw.meta["sha256"], "level": level,
                            "key_column": key_column, "by": by, "extensive": extensive, "intensive": intensive,
-                           "weights": weights})
+                           "weights": weights}, dialect=dialect)
     old = {c["name"]: c for c in rc.read_recipe(project, key).columns} if rc.recipe_path(project, key).is_file() else {}
     lname = project.level_names.get(level, f"level {level}")
     r.columns = [rc.codebook_entry(c, {**old.get(c, {}), "modelled": True,
@@ -419,7 +421,7 @@ def add_bridged(project: proj.Project, path, *, key: str, crosswalk: str, key_co
 def replay(project: proj.Project, r: rc.Recipe) -> rc.ImportResult:
     """Rebuild a bridged dataset from its recipe and pinned file, with its saved match verdicts."""
     path = rc.pinned(project, rc.source_path(project, r), r.sha256, f"dataset {r.key}")
-    df = read_table(path, r.format, r.file, r.sheet or None)
+    df = read_table(path, r.format, r.file, r.sheet or None, r.dialect)
     return _import(project, r, df, rc.read_matches(project, r.key), strict=True)
 
 

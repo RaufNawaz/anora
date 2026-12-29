@@ -1,6 +1,6 @@
 // The formula box's calls (src/anora/server/formula_routes.py). Both are POST behind the write guard: a formula
 // names data, and the preview shows its values.
-import { send } from "./api";
+import { apiUrl, send } from "./api";
 
 export type Language = "stata" | "r" | "python";
 
@@ -22,7 +22,7 @@ export interface FormulaPreview {
 }
 
 export const formulaApi = {
-  check: (text: string, unit: string) => send<FormulaCheck>("POST", "/api/formula/check", { text, unit }),
+  check: (text: string, unit: string) => send<FormulaCheck>("POST", apiUrl("/api/formula/check"), { text, unit }),
   /** Refused (403, the reason as the error) while the formula names a blinded outcome. */
-  preview: (text: string, unit: string) => send<FormulaPreview>("POST", "/api/formula/preview", { text, unit }),
+  preview: (text: string, unit: string) => send<FormulaPreview>("POST", apiUrl("/api/formula/preview"), { text, unit }),
 };

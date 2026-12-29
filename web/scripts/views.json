@@ -1,0 +1,107 @@
+{
+  "about": "Every view and the browser check that opens it (PLAN_1_0, the 0.2-0.3 gate: every view checked). sections: each rail section, each of its tabs (section/tab) and each of the phone's bar items (phone/item), from App.tsx's SECTIONS and READER. views: each web/src/*.tsx that draws a view, with one or more checks. A check names a script in tools/ci/browser_checks.sh's CHECKS (or NO_PLAN) and a selector, a string that occurs in that script outside its comments and opens or reads the view there; step says what the script does there. exempt: each web/src/*.tsx that is not a view, with why. tests/unit/test_view_inventory.py holds this file to the tree.",
+  "sections": {
+    "data": {"script": "verify_data.cjs", "selector": "openSection(page, act, \"data\")", "step": "opens Data from the rail"},
+    "data/home": {"script": "verify_data.cjs", "selector": "hasText: \"Home\"", "step": "the Study home: frame, health lines, log link, backup line"},
+    "data/datasets": {"script": "verify_data.cjs", "selector": "hasText: \"Datasets\"", "step": "the dataset cards, their health and codebook"},
+    "data/add": {"script": "verify_data.cjs", "selector": "hasText: \"Add data\"", "step": "uploads, matches and imports"},
+    "data/boundary": {"script": "verify_paper_lines_crosswalk.cjs", "selector": "hasText: \"Boundary years\"", "step": "builds a crosswalk and bridges a table"},
+    "explore": {"script": "verify_explore.cjs", "selector": "openSection(page, act, \"explore\")", "step": "a distribution, two variables, the charts"},
+    "plan": {"script": "verify_plan.cjs", "selector": "openSection(page, act, \"plan\")", "step": "drafts, seals and runs a plan"},
+    "test": {"script": "verify_conjecture.cjs", "selector": "openSection(page, act, \"test\")", "step": "opens Test from the rail"},
+    "test/test": {"script": "verify_initials.cjs", "selector": "#view=test", "step": "New test by its address, the initials prompt"},
+    "test/result": {"script": "verify_follow.cjs", "selector": "#view=result", "step": "Result by its address, the map follows its outcome"},
+    "test/curve": {"script": "verify_extras.cjs", "selector": "hasText: /^Curve$/", "step": "the specification curve and its CSV"},
+    "test/log": {"script": "verify_care.cjs", "selector": "hasText: /^Log/", "step": "the analysis log, a test opened from it"},
+    "test/tasks": {"script": "verify_course.cjs", "selector": "hasText: /^Tasks/", "step": "a student's tasks"},
+    "code": {"script": "verify_workbench.cjs", "selector": "openSection(page, act, \"code\")", "step": "opens, edits, saves and runs a file"},
+    "paper": {"script": "verify_rounds.cjs", "selector": "openSection(page, act, \"paper\")", "step": "opens Paper from the rail"},
+    "paper/paper": {"script": "verify_exports.cjs", "selector": "hasText: /^Paper outputs$/", "step": "every Paper output's every format; Ready to submit"},
+    "paper/rounds": {"script": "verify_rounds.cjs", "selector": "hasText: /^Referee rounds$/", "step": "a round, a request, the response table"},
+    "paper/handin": {"script": "verify_course.cjs", "selector": "hasText: /^Hand in/", "step": "Hand in builds, verifies and offers the zip"},
+    "paper/course": {"script": "verify_course_lecturer.cjs", "selector": "hasText: /^Course/", "step": "tasks, the sheet, Grade by refitting"},
+    "ai": {"script": "verify_workbench.cjs", "selector": "openSection(page, act, \"ai\")", "step": "connects to tools/ci/fake_ai.py and asks"},
+    "settings": {"script": "verify_workbench.cjs", "selector": "openSection(page, act, \"settings\")", "step": "Settings and ?safe"},
+    "phone/result": {"script": "verify_conjecture.cjs", "selector": ".rail-item[data-section=result]", "step": "the phone's Result shows the latest card"},
+    "phone/log": {"script": "verify.cjs", "selector": ".rail-item[data-section=\"log\"]", "step": "the phone's Log, focus on its item"},
+    "phone/map": {"script": "verify.cjs", "selector": ".rail-item[data-section=\"map\"]", "step": "the phone's Map closes the open view"},
+    "phone/review": {"script": "verify.cjs", "selector": ".rail-item[data-section=\"review\"]", "step": "the phone's Review"},
+    "phone/settings": {"script": "verify_software_gl.cjs", "selector": ".rail-item[data-section=\"settings\"]", "step": "Settings from the bar"}
+  },
+  "views": {
+    "AddSteps.tsx": [
+      {"script": "verify_data.cjs", "selector": "#pts-lat", "step": "points from a lat/long CSV, with the DHS displacement"},
+      {"script": "verify_data.cjs", "selector": "#raster-key", "step": "a GeoTIFF's facts, imported as a zonal mean"},
+      {"script": "verify_data.cjs", "selector": "input[name=poly-use][value=values]", "step": "values on polygons, placed on the frame by area"}
+    ],
+    "Ai.tsx": [{"script": "verify_workbench.cjs", "selector": ".ai-ask", "step": "the AI panel against tools/ci/fake_ai.py"}],
+    "App.tsx": [{"script": "verify.cjs", "selector": ".top .meta", "step": "the header, levels, find box and map tools"}],
+    "Browse.tsx": [{"script": "verify_workbench.cjs", "selector": ".browse-table tbody tr", "step": "sort, filter, a blinded column withheld"}],
+    "ChainBadge.tsx": [{"script": "verify_paper.cjs", "selector": ".chain-commit", "step": "Commit and record, the e-mail link"}],
+    "Code.tsx": [{"script": "verify_workbench.cjs", "selector": ".code-sheet .code-body", "step": "open, edit, save, run Python, keep a variable"}],
+    "Codebook.tsx": [{"script": "verify_data.cjs", "selector": ".codebook summary", "step": "a column's codebook edited, the stale test named"}],
+    "Composer.tsx": [{"script": "verify_paper.cjs", "selector": ".composer-row", "step": "rows labelled, moved and unticked"}],
+    "Conjecture.tsx": [{"script": "verify_conjecture.cjs", "selector": ".cj-form button[type=submit]", "step": "a conjecture written and tested"}],
+    "Course.tsx": [
+      {"script": "verify_course.cjs", "selector": ".course-handin-go", "step": "a student's Hand in"},
+      {"script": "verify_course_lecturer.cjs", "selector": ".course-debrief-go", "step": "the lecturer's tasks, grading and debrief"}
+    ],
+    "Crosswalk.tsx": [{"script": "verify_paper_lines_crosswalk.cjs", "selector": "#xw-id", "step": "old boundaries read, a crosswalk built"}],
+    "Curve.tsx": [{"script": "verify_extras.cjs", "selector": ".sc-csv", "step": "the curve drawn and its CSV"}],
+    "Data.tsx": [{"script": "verify_data.cjs", "selector": "[data-host=data] .data-sheet", "step": "the data sheet: preview, matching, import, checks"}],
+    "DropZone.tsx": [{"script": "verify_data.cjs", "selector": "[data-host=data] .drop", "step": "files dropped on the map and in Data (dropFile)"}],
+    "Explore.tsx": [{"script": "verify_explore.cjs", "selector": ".ex-csv", "step": "distributions, scatter, rates, classes, clusters"}],
+    "Export.tsx": [{"script": "verify_extras.cjs", "selector": "#export-panel .export-build", "step": "a replication package built and downloaded"}],
+    "FigureSheet.tsx": [{"script": "verify_exports.cjs", "selector": ".figure-sheet .figure-preview", "step": "the map's figure as PNG, SVG and PDF"}],
+    "Follow.tsx": [{"script": "verify_follow.cjs", "selector": ".following-pin", "step": "Following: the line and its pin"}],
+    "Formula.tsx": [{"script": "verify_workbench.cjs", "selector": ".fx-actions .btn-primary", "step": "a formula typed, typeset and kept"}],
+    "Health.tsx": [{"script": "verify_data.cjs", "selector": "[data-host=data] .health", "step": "each dataset's health on its card"}],
+    "Initials.tsx": [
+      {"script": "verify_conjecture.cjs", "selector": ".initials-prompt", "step": "the prompt before the first test"},
+      {"script": "verify_initials.cjs", "selector": ".settings-sheet .initials", "step": "the field in Settings"}
+    ],
+    "Lines.tsx": [{"script": "verify_paper_lines_crosswalk.cjs", "selector": "input[name=lines-buffer]", "step": "lines imported: density, distance, buffers"}],
+    "Log.tsx": [{"script": "verify_care.cjs", "selector": ".cj-log-table tr", "step": "the log's rows, a test opened from it"}],
+    "MapView.tsx": [{"script": "verify.cjs", "selector": "__anoraMapDebug", "step": "the map's levels, hexagons, hover and colours (its hooks, mapDebug.ts)"}],
+    "Maps.tsx": [{"script": "verify_maps.cjs", "selector": ".legend-multi .biv-grid", "step": "compare and composite maps and their legends"}],
+    "Network.tsx": [{"script": "verify_hosts.cjs", "selector": ".settings-ledger tbody tr", "step": "Settings' ledger lists the blocked host the API lists"}],
+    "Notes.tsx": [{"script": "verify_workbench.cjs", "selector": ".notes-preview", "step": "a note's preview, its LaTeX typeset"}],
+    "Notices.tsx": [{"script": "verify_report.cjs", "selector": ".notices-about", "step": "About's third-party notices"}],
+    "PRule.tsx": [{"script": "verify_p_rule.cjs", "selector": ".p-rule.is-withheld", "step": "a check's p withheld"}],
+    "Palette.tsx": [{"script": "verify.cjs", "selector": ".palette-search input", "step": "the command palette finds and runs"}],
+    "Panels.tsx": [
+      {"script": "verify.cjs", "selector": ".dock-right .card", "step": "a unit's card"},
+      {"script": "verify.cjs", "selector": "#checks-panel", "step": "the frame checks"}
+    ],
+    "Paper.tsx": [{"script": "verify_paper.cjs", "selector": ".paper-copy", "step": "each output's Export and Copy"}],
+    "ParentMap.tsx": [{"script": "verify_parent_map.cjs", "selector": "details.match-group", "step": "parent values mapped, rows turned exact"}],
+    "Plan.tsx": [{"script": "verify_plan.cjs", "selector": ".plan-seal", "step": "the plan drafted and sealed"}],
+    "Plate.tsx": [
+      {"script": "verify_plate.cjs", "selector": ".plate-e", "step": "the plate's parts inside 900 px"},
+      {"script": "verify_check_viewed.cjs", "selector": ".plate-all", "step": "All checks, a check opened and logged"}
+    ],
+    "Rail.tsx": [{"script": "verify.cjs", "selector": ".rail-item[data-section=", "step": "the rail's items, focus to and from the panel"}],
+    "Remove.tsx": [{"script": "verify_remove.cjs", "selector": ".removal", "step": "discard, undo and retire"}],
+    "Report.tsx": [{"script": "verify_report.cjs", "selector": "Save a problem report", "step": "the problem report shown before it is saved"}],
+    "ResultCard.tsx": [
+      {"script": "verify_conjecture.cjs", "selector": ".cj-langs .cj-view", "step": "the generated code's tabs and the run in R"},
+      {"script": "verify_plate.cjs", "selector": ".cj-conley-note", "step": "the code's Conley note"}
+    ],
+    "ResultExtras.tsx": [{"script": "verify_extras.cjs", "selector": ".cj-every-run", "step": "the result's extras: every unit, residuals, care"}],
+    "Rounds.tsx": [{"script": "verify_rounds.cjs", "selector": "hasText: /^Referee rounds$/", "step": "a round, a request answered by a test"}],
+    "Settings.tsx": [{"script": "verify_updates.cjs", "selector": "data-section=settings]", "step": "Settings' updates line and its answer"}],
+    "Start.tsx": [{"script": "verify_start.cjs", "selector": ".start-head .mark", "step": "the start screen, the sample and New study"}],
+    "StudyHome.tsx": [{"script": "verify_data.cjs", "selector": ".study-health > li", "step": "the Study home's frame, health lines and backup line"}],
+    "Submit.tsx": [{"script": "verify_exports.cjs", "selector": ".paper-submit-go", "step": "Ready to submit: the package built and verified, the referee's view"}],
+    "Tooltip.tsx": [{"script": "verify.cjs", "selector": ".tooltip", "step": "the map's hover tooltip placed in the stage"}],
+    "Unfinished.tsx": [{"script": "verify_resume.cjs", "selector": ".cj-unfinished li[data-job=", "step": "a test the server died under, resumed and logged once"}],
+    "Updates.tsx": [{"script": "verify_updates.cjs", "selector": ".updates-line", "step": "the update line from a stub feed"}]
+  },
+  "exempt": {
+    "main.tsx": "the entry point: mounts App, draws nothing of its own",
+    "checks.tsx": "the check registry's loader (GET /api/analyses/checks) and palette items; draws nothing",
+    "Toasts.tsx": "a moment's notice at the map's foot, opened by no one (verify_extras and verify_settings_file read its words)",
+    "Mark.tsx": "the logo drawn as code, in the header and on the start screen (verify_start counts it)",
+    "Why.tsx": "the Lead sentence and its Why button inside other views' forms (verify_conjecture and verify_course press it)"
+  }
+}

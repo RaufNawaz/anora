@@ -1,0 +1,57 @@
+# Anora project: what this project's frame is built from. Tracked in git; build/ is not.
+# The level names may be edited. Changing the provider, its version, the CRS or the H3
+# resolution makes a different frame.
+
+[project]
+format_version = 2
+country = "XSM"
+country_name = "Sample country (made up for the sample)"
+created = "2026-12-28T15:03:07+00:00"
+
+[boundaries]
+provider = "local"
+version = "seed 20270112"
+licence = "CC0-1.0"
+redistributable = true
+notes = [
+  "level 0 is the union of level 1 (4 units), with unit_id XSM",
+  "geometry: every unit at every level was valid; none was repaired",
+]
+
+[frame]
+crs = "+proj=laea +lat_0=-33 +lon_0=-118 +datum=WGS84 +units=m +no_defs"
+h3_res = 5
+h3_parent_res = 4
+cell_cap = 60000
+
+[levels]
+names = ["country", "province", "district"]
+names_plural = ["countries", "provinces", "districts"]
+
+[study_area]
+level0_included = ["XSM"]
+level0_excluded = []
+note = "The whole country, made up for the sample."
+label = ""
+
+[study_area.level0_names]
+XSM = "Sample country (made up for the sample)"
+
+[local]
+add_country_level = true
+country_name = "Sample country (made up for the sample)"
+licence = "CC0-1.0"
+publisher = "anora demo (made up for the sample)"
+
+[[local.levels]]
+path = "made_up/boundaries/provinces.geojson"
+id_column = "province_id"
+name_column = "province"
+name = "province"
+
+[[local.levels]]
+path = "made_up/boundaries/districts.geojson"
+id_column = "district_id"
+name_column = "district"
+parent_column = "province_id"
+name = "district"

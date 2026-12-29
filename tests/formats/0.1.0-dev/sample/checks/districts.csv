@@ -1,0 +1,11 @@
+check,measured,reference,result,detail
+rows_read,48 rows read from districts.xlsx,SHA-256 b06b9aa9afe8fbbc67ad310919ebc600e64d4c69d07ca0bf2aad1cbc0b977649,pass,
+keys,0 rows without a key in 'district',"every row has a key (rows numbered from 1, the header not counted)",pass,
+values,0 cells not a number,"columns welfare, clinics_per_10k, population; empty, NA and . are missing values",pass,
+matched_exact,"48 keys matched exactly (0 by code, 48 by name)","48 distinct keys; by name, district (level 2)",pass,
+confirmed,0 keys confirmed by a person,each confirmed one by one; saved in matches/districts.tsv,pass,
+excluded,0 keys rejected by a person and left out,rejected keys are not used,pass,
+unmatched,0 keys unmatched,confirm a unit or reject each key,pass,
+ambiguous,0 keys ambiguous,"a name several units carry: confirm one, or give a parent-name column",pass,
+one_row_per_unit,0 units with two or more source rows,rows on one unit are never summed,pass,
+coverage,48 of 48 districts have a row,units without a row have no value (shown as no data),pass,

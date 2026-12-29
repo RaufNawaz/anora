@@ -140,8 +140,9 @@ def code_file(root, body: str = "") -> str:
     """code/a.py at the fine level in a Python project, body after its table lines; its text."""
     set_language(root, "python")
     files.create(root, "code/a.py", sp.FINE_KEY)
-    text = files.read(root, "code/a.py")["text"] + body
-    files.write(root, "code/a.py", text)
+    f = files.read(root, "code/a.py")
+    text = f["text"] + body
+    files.write(root, "code/a.py", text, f["sha256"])
     return text
 
 
@@ -175,14 +176,14 @@ def test_an_edit_accepted_after_the_file_changed_does_not_overwrite_it(ai):
     fake.replies = [call("write_file", {"path": "code/a.py", "text": base + "print('ai')\n"})]
     s.send("edit")
     mine = base + "print('mine')\n"
-    files.write(root, "code/a.py", mine)
+    files.write(root, "code/a.py", mine, files.sha256(base.encode()))
     fake.replies = [say("not written")]
     s.answer("once")
     assert files.read(root, "code/a.py")["text"] == mine
     assert "changed on disk" in s.state()["steps"][1]["calls"][0]["sent"]
     fake.replies = [call("write_file", {"path": "code/b.py", "text": "x = 1\n"}, "c2")]
     s.send("a new file")
-    files.write(root, "code/b.py", "mine = 1\n")                 # made in between: not overwritten either
+    files.write(root, "code/b.py", "mine = 1\n", None)               # made in between: not overwritten either
     fake.replies = [say("not written")]
     s.answer("once")
     assert files.read(root, "code/b.py")["text"] == "mine = 1\n"

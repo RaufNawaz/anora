@@ -23,13 +23,23 @@ function bodyOf(d: PlanData): PlanBody {
   };
 }
 
-/** Add one specification to the plan as a draft (the form's "Add to plan"); refused once sealed. */
+/** Add one specification to the plan as a draft (the form's "Add to plan"); refused once sealed. Written over the
+ * plan just read (its file_sha256), so a change made in between is refused, not overwritten. */
 export async function addToPlan(spec: Spec): Promise<string> {
   const d = await api.plan();
   if (d.state.sealed) throw new Error("the plan is sealed: change it under Plan, with a reason");
   const body = bodyOf(d);
-  const { plan } = await api.putPlan({ ...body, tests: [...body.tests, { statement: spec.statement, spec }] });
+  const { plan } = await api.putPlan({ ...body, tests: [...body.tests, { statement: spec.statement, spec }] }, d.file_sha256);
   return plan.tests[plan.tests.length - 1]!.id;
+}
+
+const CHANGED = "The plan changed since you opened it (another tab, or Add to plan). It has been reloaded";
+
+/** The draft as plain lines, to copy back after a conflict. */
+function asText(d: PlanBody): string {
+  return [`Title: ${d.title}`, `Authors: ${d.authors}`, `What you already know: ${d.known}`,
+    `Withhold the planned outcomes: ${d.blind ? "yes" : "no"}`, "Planned tests:",
+    ...d.tests.map((t) => `- ${t.id ?? "new"}: ${t.statement}`)].join("\n");
 }
 
 /** The plan view: draft (PUT /api/plan), seal, amend, run the planned tests (POST /api/plan/run) and the reports. */
@@ -42,6 +52,7 @@ export default function PlanView(props: { log: Analyses; vars: Variables | null;
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [confirmSeal, setConfirmSeal] = useState(false);
+  const [kept, setKept] = useState<PlanBody | null>(null);       // the unsaved draft a conflict left, to copy
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
@@ -76,6 +87,7 @@ export default function PlanView(props: { log: Analyses; vars: Variables | null;
     try {
       const said = await f();
       await load();
+      props.onChanged();        // the log, and with it the rail's mark and what the map withholds (App's readPlanMark)
       props.announce(said);
     } catch (e) {
       const m = capitalise((e as Error).message);
@@ -86,17 +98,34 @@ export default function PlanView(props: { log: Analyses; vars: Variables | null;
     }
   }
 
+  /** f, written over the plan as loaded (data.file_sha256). When plan.toml has changed since (a 409, which api.ts
+   * reports only in words), the plan is read again and the unsaved draft kept below to copy. clean: what the
+   * message ends with when nothing was unsaved. */
+  async function over<T>(f: (base: string | null) => Promise<T>, clean: string): Promise<T> {
+    const base = data!.file_sha256;
+    try {
+      return await f(base);
+    } catch (e) {
+      const now = await api.plan().then((d) => d.file_sha256, () => base);
+      if (now === base) throw e;
+      if (dirty) setKept(draft);
+      await load();
+      throw new Error(`${CHANGED}${dirty ? "; your unsaved edits are below to copy." : clean}`);
+    }
+  }
   const save = () => act("save", async () => {
     if (st.sealed) {
-      await api.amendPlan(reason, dirty ? draft : undefined);
+      await over((b) => api.amendPlan(reason, b, dirty ? draft : undefined), ".");
       setReason("");
+      setKept(null);
       return "The amendment is recorded in the log, with its reason.";
     }
-    await api.putPlan(draft);
+    await over((b) => api.putPlan(draft, b), ".");
+    setKept(null);
     return "The draft plan is saved.";
   });
   const seal = () => act("seal", async () => {
-    const r = await api.sealPlan();
+    const r = await over((b) => api.sealPlan(b), "; nothing was sealed. Read it, then seal.");
     setConfirmSeal(false);
     return `The plan is sealed: log line ${r.event.hash.slice(0, 12)}.`;
   });
@@ -121,11 +150,11 @@ export default function PlanView(props: { log: Analyses; vars: Variables | null;
         After the seal every test is labelled planned, deviation or exploratory, and the plan changes only with a reason.</p>
 
       <section className="paper-part" aria-labelledby="plan-state">
-        <h3 id="plan-state">{st.sealed ? <><Lock size={14} aria-hidden="true" /> Sealed</> : "Draft, not sealed"}</h3>
+        <h3 id="plan-state">{st.sealed ? <span className="plan-seal seal"><Lock size={13} aria-hidden="true" /> Sealed</span> : "Draft, not sealed"}</h3>
         {st.sealed ? (
           <>
             <p className="note">Sealed {st.sealed_at} by {st.sealed_by}{st.amendments ? `; amended ${plural(st.amendments, "time")}` : ""}.
-              Plan SHA-256 <code className="num">{st.sealed_sha256}</code>.</p>
+              Plan SHA-256 <code className="num seal-soft">{st.sealed_sha256}</code>.</p>
             <p className="note">Record this log line outside this machine (a commit, an e-mail, the registry): until then nothing
               shows the log was not rewritten. <Anchor hash={st.seal_hash ?? ""} announce={props.announce} /></p>
           </>
@@ -213,6 +242,11 @@ export default function PlanView(props: { log: Analyses; vars: Variables | null;
         </div>
         {!st.sealed && dirty && <p className="note">Save the draft before sealing.</p>}
         {failed && <p className="cj-refused plan-failed"><span className="ref-label">Not done:</span> {failed}</p>}
+        {kept && (
+          <div className="field plan-kept"><label htmlFor="plan-kept">Your unsaved edits (not saved; copy what you need)</label>
+            <textarea id="plan-kept" rows={6} readOnly value={asText(kept)} />
+            <button type="button" className="link" onClick={() => setKept(null)}>Dismiss</button></div>
+        )}
       </section>
 
       {st.exists && <Report sealed={st.sealed} announce={props.announce} version={`${st.sha256}-${props.log.n}`} />}
@@ -253,7 +287,7 @@ function Anchor(props: { hash: string; announce: (t: string) => void }) {
         window.setTimeout(() => setCopied(false), 2000);
         props.announce("The seal's log line hash is copied.");
       }, () => props.announce("The browser did not allow copying."));
-    }}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} <code className="num">{props.hash.slice(0, 16)}…</code></button>
+    }}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} <code className="num seal-soft">{props.hash.slice(0, 16)}…</code></button>
   );
 }
 

@@ -1,12 +1,17 @@
 """The pre-registration endpoints (a project only; anora.analysis.prereg):
 
     GET  /api/plan                    {plan (null when none), state, pending (ids of planned tests not yet run as
-                                      planned; [] before the seal), done}
-    PUT  /api/plan                    the whole plan {title, authors, known, blind, tests: [{id?, statement, spec}]},
-                                      only while unsealed (409 after): each spec checked as a conjecture is (422 with
-                                      the reason); returns {plan, state}
-    POST /api/plan/seal               {event, state}: the "plan-sealed" line as written to the log
-    POST /api/plan/amend              {reason, plan?}: plan as in PUT, or plan.toml as edited on disk; {event, state}
+                                      planned; [] before the seal), done, file_sha256 (of plan.toml's bytes; null
+                                      when there is none)}
+    PUT  /api/plan                    the whole plan {title, authors, known, blind, tests: [{id?, statement, spec}],
+                                      base_sha256}, only while unsealed (409 after): base_sha256 is the file_sha256
+                                      read (null: no plan then), required (422 without it), 409 with nothing written
+                                      when plan.toml differs now; each spec checked as a conjecture is (422 with
+                                      the reason); returns {plan, state, file_sha256}
+    POST /api/plan/seal               {base_sha256?} (409 when sent and plan.toml differs); {event, state}: the
+                                      "plan-sealed" line as written to the log
+    POST /api/plan/amend              {reason, plan?, base_sha256}: plan as in PUT (then base_sha256 as in PUT), or
+                                      plan.toml as edited on disk (base_sha256 checked when sent); {event, state}
     POST /api/plan/run                {jobs: [{plan_id, job}], done}: each planned test not yet run, one job each
                                       (GET /api/jobs/{job}); 409 before the seal or when plan.toml was edited by hand
     GET  /api/plan/report?format=md|tex       the deviations report
@@ -34,12 +39,16 @@ from starlette.middleware import Middleware
 from anora import project as anora_project
 from anora.analysis import jobs as jb
 from anora.analysis import prereg as pr
+from anora.analysis import registry
 from anora.analysis.log import parse_id, read_log
 from anora.paper import prereg_report
 
 MEDIA = {"md": "text/markdown; charset=utf-8", "tex": "text/plain; charset=utf-8", "osf": "text/markdown; charset=utf-8",
          "json": "application/json"}
 BLIND_LIMIT = 1_000_000          # a test's body is a few kB; while blinding is on, a larger one is refused
+# The per-test routes that show the data's values: every check in the registry, and the views that are not checks.
+CHECKS = {c.key: c for c in registry.CHECKS}
+PER_TEST = (*registry.BLINDED_VIEWS, *CHECKS)
 
 
 def _keys(obj) -> set:
@@ -78,7 +87,8 @@ class Blind:
         msg = ("outcome blinding is on until the plan is sealed: {} is a planned outcome (the plan's blind = true; "
                "`anora plan seal` lifts it)")
         if method == "GET" and len(parts) == 4 and parts[1] == "layers":                     # /api/layers/k/c
-            # A column named "value" is the dataset's one variable and goes by the dataset's key.
+            # A column named "value" is the dataset's one variable and goes by the dataset's key. The map holds a copy
+            # of this rule (web/src/Data.tsx, blindedColumn) so as not to ask: change both together.
             hit = parts[3] if parts[3] in blinded else parts[2] if parts[3] == "value" and parts[2] in blinded else None
             return None if hit is None else msg.format(hit)
         if method == "GET" and len(parts) == 5 and parts[1] == "datasets" and parts[3] == "layer":
@@ -113,19 +123,18 @@ class Blind:
         # data.csv holds every variable at the unit, so it is refused outright.
         if method == "GET" and len(parts) == 4 and parts[1] == "analyses" and parts[3] == "data.csv":
             return msg.format("every variable at the unit, the planned outcomes among them,")
-        if len(parts) == 4 and parts[1] == "analyses" and parts[3] in ("units", "every-unit", "curve", "curve.csv", "lm", "diagnostics",
-                                                                   "predictions", "sensitivity", "boxcox", "wildboot", "avplot", "dfbeta", "predictive",
-                                                                   "dispersion", "correlogram", "dominance", "regimes", "mixed", "lincom", "equivalence", "compare", "spline", "joint", "interaction", "iv", "weighted", "permutation", "negbin", "zip", "hurdle", "logit", "huber", "gamma", "ppml", "jackknife", "tobit", "lag", "lag-code", "quantile", "residual-lisa", "gwr"):
+        if len(parts) == 4 and parts[1] == "analyses" and parts[3] in PER_TEST:
             # /api/analyses/{id}/<view>: these show the data's values, so check the test's own variables.
             key = parse_id(parts[2])
             e = next((x for x in read_log(self.root) if x.get("id") == key), None)
             asked = set() if e is None else _keys(e["spec"])
-            if parts[3] == "compare":                  # the other test's variables too
-                other = parse_id((query or {}).get("with", ""))
+            c = CHECKS.get(parts[3])
+            if c is not None and c.other:              # the other test's variables too (compare's)
+                other = parse_id((query or {}).get(c.other.alias or c.other.name, ""))
                 o = next((x for x in read_log(self.root) if x.get("id") == other), None)
                 asked |= set() if o is None else _keys(o["spec"])
-            if parts[3] in ("iv", "weighted"):         # the instruments and the weight are named by the query, not the test
-                asked |= {k for k in (query or {}).get("z" if parts[3] == "iv" else "by", "").split(",") if k}
+            if c is not None and c.query_keys:         # iv's instruments, weighted's weight: named by the query, not the test
+                asked |= {k for q in c.query_keys for k in (query or {}).get(q, "").split(",") if k}
                 if blinded and "composite" in asked:
                     return msg.format("a composite (it may hold one)")
             hit = sorted(asked & blinded)
@@ -226,23 +235,36 @@ def add_plan_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
     def get_plan():
         """The plan, its state, and which planned tests are still to run."""
         need()
-        plan, st = guarded(pr.read_plan, root), guarded(pr.state, root)
+        (plan, sha), st = guarded(pr.read_plan_and_sha256, root), guarded(pr.state, root)  # plan and sha: one read
         # Nothing is pending before the seal, or while plan.toml differs from what was sealed.
         todo, done = guarded(pr.pending, root) if st["sealed"] and not st["modified"] else ([], [])
-        return body_of({"plan": plan, "state": st, "pending": [t["id"] for t in todo], "done": done})
+        return body_of({"plan": plan, "state": st, "pending": [t["id"] for t in todo], "done": done,
+                        "file_sha256": sha})
+
+    def base(body) -> str | None:
+        """The body's base_sha256, 422 without one: no client writes the plan without saying which it read."""
+        if not isinstance(body, dict) or "base_sha256" not in body:
+            raise HTTPException(422, detail="send base_sha256, the plan's file_sha256 as GET /api/plan gave it (null "
+                                            "when there was no plan), so a plan read earlier cannot overwrite a newer one")
+        if body["base_sha256"] is not None and not isinstance(body["base_sha256"], str):
+            raise HTTPException(422, detail="base_sha256 is the plan's file_sha256 as text, or null")
+        return body["base_sha256"]
 
     @app.put("/api/plan")
     def put_plan(body: Annotated[Any, Body()]):
-        """Replace the draft plan, each spec checked as a conjecture is; 409 once sealed."""
+        """Replace the draft plan over the version read, each spec checked as a conjecture is; 409 once sealed or
+        when plan.toml changed since."""
         need()
-        plan = guarded(pr.replace_plan, root, context(), body)
-        return body_of({"plan": plan, "state": pr.state(root)})
+        sha = base(body)
+        plan, sha = guarded(pr.replace_plan, root, context(), {k: v for k, v in body.items() if k != "base_sha256"}, sha)
+        return body_of({"plan": plan, "state": pr.state(root), "file_sha256": sha})
 
     @app.post("/api/plan/seal")
-    def seal():
+    def seal(body: Annotated[Any, Body()] = None):
         """Seal the plan: a "plan-sealed" line in the log, which lifts blinding."""
         need()
-        return body_of(event(guarded(pr.seal, root, context())))
+        sha = base(body) if isinstance(body, dict) and "base_sha256" in body else pr.UNCHECKED
+        return body_of(event(guarded(pr.seal, root, context(), sha)))
 
     @app.post("/api/plan/amend")
     def amend(body: Annotated[Any, Body()]):
@@ -250,7 +272,8 @@ def add_plan_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
         need()
         if not isinstance(body, dict):
             raise HTTPException(422, detail="send {reason, plan?}")
-        return body_of(event(guarded(pr.amend, root, body.get("reason"), context(), body.get("plan"))))
+        sha = base(body) if body.get("plan") is not None or "base_sha256" in body else pr.UNCHECKED
+        return body_of(event(guarded(pr.amend, root, body.get("reason"), context(), body.get("plan"), sha)))
 
     @app.post("/api/plan/run")
     def run():

@@ -25,18 +25,20 @@ def _value(x):
 
 def rows(ctx: Context, unit: str, *, dataset: str | None = None, blinded=frozenset(),
          codebook: dict | None = None, sort: str | None = None, desc: bool = False, q: str = "", offset: int = 0,
-         limit: int = 100) -> dict:
+         limit: int = 100, retired=frozenset()) -> dict:
     """A page of the table at unit. sort: a column's key, "name" or "id" (None: the table's own order); missing
     values come last whichever way, ties keep the table's order. q: part of a unit's name or id, any case. limit is
     clamped to 1..PAGE_MAX; an offset past the end gives no rows. codebook ({key: {unit, ...}}) adds each column's
-    unit of measure. Raises ExploreError for an unknown unit or sort key, a sort by a blinded column, or a negative
-    offset."""
+    unit of measure. retired: datasets (recipes/retired.tsv, anora.ingest.remove) left out of the every-variable
+    table, as from every picker; a dataset asked for by name is shown, retired or not. Raises ExploreError for an
+    unknown unit or sort key, a sort by a blinded column, or a negative offset."""
     if unit not in ctx.units:
         raise ExploreError(f"no unit {unit!r}; the units are {', '.join(ctx.units)}")
     if offset < 0:
         raise ExploreError("the offset cannot be negative")
     t = ctx.tables[unit]
-    vs = sorted((v for v in ctx.variables.values() if unit in v.units and (dataset is None or v.layer == dataset)),
+    vs = sorted((v for v in ctx.variables.values() if unit in v.units
+                 and (v.layer == dataset if dataset is not None else v.layer not in retired)),
                 key=lambda v: (v.label.lower(), v.key))
     measure = lambda k: str(((codebook or {}).get(k) or {}).get("unit") or "")
     columns = [{"key": v.key, "label": v.label, "dataset": v.layer, "measure": measure(v.key),

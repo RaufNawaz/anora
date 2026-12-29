@@ -1,0 +1,46 @@
+# Anora dataset recipe: how this dataset is read and matched to the frame. Tracked in git;
+# `anora rebuild` replays it with the verdicts in matches/<key>.tsv. Codebook fields per column:
+# label, unit (of measure), direction, year, caveat (text, empty when not stated); count,
+# population, rate (true or false; rate: a rate or share, whose total means nothing) and
+# native_level (the level the value was really measured at) are left out until stated.
+# Nothing here is filled in by Anora.
+
+[source]
+file = "districts.xlsx"
+sha256 = "b06b9aa9afe8fbbc67ad310919ebc600e64d4c69d07ca0bf2aad1cbc0b977649"
+format = "xlsx"
+rows = 48
+sheet = "districts"
+
+[match]
+level = 2
+key_column = "district"
+by = "name"
+parent_column = "province"
+
+[[columns]]
+name = "welfare"
+label = "Welfare index (made up for the sample)"
+unit = "index points"
+direction = "higher is better"
+year = ""
+caveat = "made up for the sample"
+
+[[columns]]
+name = "clinics_per_10k"
+label = "Clinics per 10,000 people (made up for the sample)"
+unit = "clinics per 10,000 people"
+direction = ""
+year = ""
+caveat = "made up for the sample"
+rate = true
+
+[[columns]]
+name = "population"
+label = "Population (made up for the sample)"
+unit = "people"
+direction = ""
+count = true
+population = true
+year = ""
+caveat = "made up for the sample"

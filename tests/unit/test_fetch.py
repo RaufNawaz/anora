@@ -221,3 +221,49 @@ def test_head(calls):
     calls.respond = (lambda method, url: FakeResponse(200, headers={"Content-Length": "123"}))
     assert fetch.head(URL) == (200, 123)
     assert calls.log[0][0] == "HEAD"
+
+
+def test_a_refused_connection_is_said_in_one_sentence(tmp_path, calls):
+    """PLAN_1_0 A6: the first line says what happened in words; the library's text is kept as details."""
+    def refused(method, url):
+        raise requests.exceptions.ConnectionError(
+            "HTTPSConnectionPool(host='data.example.org', port=443): Max retries exceeded with url: /files/thing.gpkg "
+            "(Caused by NewConnectionError('<urllib3.connection.HTTPSConnection object at 0x7f>: Failed to establish a "
+            "new connection: [Errno 111] Connection refused'))")
+
+    calls.respond = refused
+    with pytest.raises(fetch.FetchError) as e:
+        fetch.download(URL, tmp_path / "thing.gpkg")
+    first, *rest = str(e.value).splitlines()
+    assert first == "Anora could not reach data.example.org: no network, or a proxy blocks it."
+    assert "urllib3" not in str(e.value) and "by hand" in rest[0]
+    assert "Connection refused" in e.value.details and len(calls.log) == 1 + fetch.MAX_RETRIES
+
+    def bad_cert(method, url):
+        raise requests.exceptions.SSLError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")
+
+    calls.respond = bad_cert
+    with pytest.raises(fetch.FetchError) as e:
+        fetch.get_json(URL)
+    assert str(e.value).splitlines()[0] == ("Anora could not check the certificate of data.example.org: a proxy or "
+                                            "security program may be in the way.")
+    assert "CERTIFICATE_VERIFY_FAILED" in e.value.details and "CERTIFICATE_VERIFY_FAILED" not in str(e.value)
+
+
+def test_anora_new_prints_the_sentence_and_details_only_when_verbose(tmp_path, calls, capsys, monkeypatch):
+    from anora import cli
+    from anora.frame import providers
+
+    def refused(method, url):
+        raise requests.exceptions.ConnectionError("urllib3 says: [Errno 111] Connection refused")
+
+    calls.respond = refused
+    monkeypatch.setattr(cli, "_list_providers", lambda *a, **k: None)
+    monkeypatch.setattr(providers, "choose_provider", lambda *a, **k: fetch.get_json(URL))
+    for verbose in (False, True):
+        args = ["new", str(tmp_path / "p"), "--country", "XYZ"] + (["--verbose"] if verbose else [])
+        assert cli.main(args) == 2
+        err = capsys.readouterr().err.splitlines()
+        assert err[0] == "anora: download failed: Anora could not reach data.example.org: no network, or a proxy blocks it."
+        assert ("Details: urllib3 says: [Errno 111] Connection refused" in err) is verbose
+        assert not any("urllib3" in x for x in err if not x.startswith("Details: "))

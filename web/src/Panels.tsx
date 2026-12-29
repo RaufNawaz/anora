@@ -500,9 +500,8 @@ function Detail(props: { text: string }) {
   );
 }
 
-/** The facts the header's second line gives (provider and version, H3 resolution, study area),
- * at the top of the checks panel on screens where that line is hidden (app.css: a phone, or a
- * short window on a touch screen). Hidden everywhere else. */
+/** The facts the rail's head gives under the study's title (provider and version, H3 resolution, study area), in full
+ * at the top of the checks panel: the head cuts them at its width, and hides them on a phone or a short touch screen. */
 function AboutFrame(props: { facts: string[] }) {
   if (!props.facts.length) return null;
   return (
@@ -528,7 +527,7 @@ function SourcesSection(props: { boundaries: Boundaries }) {
           <div><dt>Publisher</dt><dd>{s.publisher}</dd></div>
           <div><dt>File</dt><dd><a className="link" href={s.url} target="_blank" rel="noreferrer">{s.url.split("/").pop() || s.url}</a></dd></div>
           <div><dt>Downloaded</dt><dd>{s.fetched.slice(0, 10)}</dd></div>
-          <div><dt>SHA-256</dt><dd className="ident"><code>{s.sha256}</code></dd></div>
+          <div><dt>SHA-256</dt><dd className="ident"><code className="seal-soft">{s.sha256}</code></dd></div>
           <div><dt>Licence</dt><dd>{s.licence_url
             ? <a className="link" href={s.licence_url} target="_blank" rel="noreferrer">{s.licence}</a>
             : s.licence}</dd></div>
@@ -574,7 +573,7 @@ export function ChecksPanel(props: {
   error: string | null;
   studyArea: StudyArea | null;
   level0Name: string;
-  /** The header's facts, shown here where the header hides them. */
+  /** The facts under the study's title, in full here (the rail's head cuts them, and hides them on a phone). */
   facts: string[];
   boundaries: Boundaries | null;
   titleRef: Ref<HTMLHeadingElement>;
