@@ -22,7 +22,8 @@
 //   a row moved in the composer with B alone ticked leaves A's table in the order saved for it;
 //   paper/labels.toml changed through the API behind the open composer (another tab), then a row renamed in the page:
 //   the save is refused (409), the composer says the labels changed elsewhere and were reloaded, shows the other
-//   tab's label, and the file keeps the other tab's change, the page's rename not written.
+//   tab's label, and the file keeps the other tab's change, the page's rename not written; the same with B unticked
+//   while that save waits (the PUT held): the composer ends on A's rows, not on A and B's.
 //   the chain badge in the header says the log's lines and "not anchored" (or "anchored" after the first pass);
 //   "Commit and record" commits the log (the copy is a git repository: browser_checks.sh makes it one) and the
 //   badge then reads "anchored", the anchored event's commit the repository's HEAD; the e-mail link is a mailto: to
@@ -287,7 +288,35 @@ async function runOne(browser, theme) {
     else if (now.file_sha256 !== outside.file_sha256 || now.labels[control] !== elsewhere || now.labels.test_value !== label) fail(ctx, `the other tab's change: ${JSON.stringify(now)}`);
     else if (shown !== elsewhere) fail(ctx, `the composer was not reloaded: ${control}'s label box reads "${shown}"`);
     else ok(`a rename over labels changed elsewhere is refused: "${said409}"; the other tab's label kept and shown`);
-    await api("PUT", "/api/paper/labels", { labels: {}, order: [], omit: [], base_sha256: now.file_sha256 });
+    // The same refusal while B is unticked under the held save: the composer ends on A's rows, not on A and B's.
+    await api("PUT", "/api/paper/labels", { labels: { ...now.labels, [control]: `${elsewhere} again` }, order: now.order, omit: now.omit, base_sha256: now.file_sha256 });
+    let release, held;
+    const reached = new Promise((r) => { held = r; });
+    const go = new Promise((r) => { release = r; });
+    await page.route("**/api/paper/labels**", async (r) => {
+      if (r.request().method() === "PUT") { held(); await go; }
+      await r.continue();
+    });
+    const nErr2 = errors.length;
+    await input.fill("Renamed while unticking");
+    await input.press("Enter");
+    await reached;
+    await tick(B, false);
+    release();
+    const aRows = (await api("GET", `/api/paper/labels?ids=${A}`)).terms.map((t) => t.term);
+    await page.waitForFunction((w) => JSON.stringify([...document.querySelectorAll("[data-host=cj] .composer-row")].map((r) => r.dataset.term)) === w,
+      JSON.stringify(aRows), { timeout: 15000 }).catch(() => {});
+    const said2 = await part("table").locator(".composer .failure").innerText({ timeout: 15000 }).catch(() => "");
+    await page.unroute("**/api/paper/labels**");
+    errors.push(...errors.splice(nErr2).filter((e) => !/\b409\b/.test(e)));
+    const after2 = await api("GET", "/api/paper/labels");
+    if (!/labels changed elsewhere/.test(said2)) fail(ctx, `no conflict message with B unticked: "${said2}"`);
+    else if (JSON.stringify(await rows()) !== JSON.stringify(aRows)) fail(ctx, `the composer's rows after B was unticked under a refused save: ${JSON.stringify(await rows())}, A's: ${JSON.stringify(aRows)}`);
+    else if (after2.labels[control] !== `${elsewhere} again`) fail(ctx, `the other tab's second change: ${JSON.stringify(after2)}`);
+    else ok("a test unticked while a refused save waits: the composer shows the rows of the tests ticked now");
+    await tick(B, true);
+    await page.waitForFunction((n) => document.querySelectorAll("[data-host=cj] .composer-row").length === n, 4, { timeout: 15000 }).catch(() => {});
+    await api("PUT", "/api/paper/labels", { labels: {}, order: [], omit: [], base_sha256: after2.file_sha256 });
 
     // The chain badge: Commit and record, and the e-mail link.
     await page.locator("[data-host=cj] .sheet-head button[aria-label='Close this section']").click().catch(() => {});

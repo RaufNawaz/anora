@@ -68,9 +68,9 @@ export default function Composer(props: { ids: string; onSaved: () => void; anno
       } catch (e) {
         const now = await paperApi.labels(props.ids).catch(() => null);
         if (now && now.file_sha256 !== base) {       // a 409: the file changed elsewhere; show it as it is
-          seq.current++;
-          setData(now);
-          setReloads((n) => n + 1);
+          // Unless a later request (newly ticked tests, or a change made meanwhile) is queued: it reads the file
+          // itself, for the tests ticked now, and this read is for those ticked when the change was made.
+          if (mine === seq.current) { setData(now); setReloads((n) => n + 1); }
           setError(CHANGED);
           props.onSaved();
           return;
