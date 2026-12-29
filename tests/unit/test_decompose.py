@@ -53,7 +53,7 @@ def test_view_route_and_blinding(built, tmp_path):  # noqa: F811
     url = f"/api/explore/oaxaca?unit={sp.FINE_KEY}&y=lights&by=lights&x=n_shrines"
     with TestClient(create_app(built, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as c:
         assert c.get(url).status_code == 422                               # y and by the same: asked and refused
-        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
         assert c.put("/api/plan", headers=W, json=body).status_code == 200
         for q in ("y=welfare&by=lights&x=n_shrines", "y=lights&by=welfare&x=n_shrines", "y=lights&by=n_shrines&x=n_shrines,welfare:z"):
             assert c.get(f"/api/explore/oaxaca?unit={sp.FINE_KEY}&{q}").status_code == 403

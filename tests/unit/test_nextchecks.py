@@ -232,7 +232,7 @@ def test_the_plate_route(client):
 def test_the_plate_names_the_seal_in_force(client):
     root, c = client
     c.put("/api/plan", headers=W, json={"title": "t", "authors": "", "known": "", "blind": False,
-                                        "tests": [{"statement": "planned", "spec": copy.deepcopy(sp.spec())}]})
+                                        "tests": [{"statement": "planned", "spec": copy.deepcopy(sp.spec())}], "base_sha256": None})
     seal = c.post("/api/plan/seal", headers=W)
     assert seal.status_code == 200, seal.text
     i = run(c)
@@ -245,7 +245,7 @@ def test_the_plate_names_the_seal_in_force(client):
 def test_a_blinded_outcome_shows_no_summary(client):
     _, c = client
     i = run(c)                                                         # welfare, logged before any plan
-    body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+    body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200    # welfare now blinded until the seal
     p = c.get(f"/api/analyses/{i}/plate")
     assert p.status_code == 200, p.text
@@ -264,7 +264,7 @@ def test_a_composite_holding_a_blinded_outcome_shows_no_summary(client):
     i = posted(c, {**sp.spec(), "y": {"key": "composite", "tf": "none"}, "composite": ["welfare", "lights"],
                    "x": [{"key": "n_shrines", "tf": "none", "sign": "+"}], "c": []})
     assert c.get(f"/api/analyses/{i}/plate").json()["outcome"] is not None
-    body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+    body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200    # welfare now blinded until the seal
     assert c.get(f"/api/analyses/{i}/units").status_code == 403
     p = c.get(f"/api/analyses/{i}/plate")

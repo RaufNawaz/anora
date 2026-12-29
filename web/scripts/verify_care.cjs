@@ -111,7 +111,7 @@ async function card(page, tag, e, exploratory) {
   const cl = `cl_${FX.fe}`;
   const A = await logTest(spec("A", cl, "+", ["test_value", X2]));
   const B = await logTest(spec("B", "hc1", "0", ["test_value", X2]));
-  await api("PUT", "/api/plan", { title: "care check", authors: "", known: "", blind: false,
+  await api("PUT", "/api/plan", { title: "care check", authors: "", known: "", blind: false, base_sha256: (await api("GET", "/api/plan")).file_sha256,
     tests: [{ statement: "planned (care)", spec: spec("planned", "hc1", "+", [X2]) }] });   // 409 on a copy sealed before
   await api("POST", "/api/plan/seal");
   const C = await logTest(spec("C", "hc1", "+", ["test_value"]));

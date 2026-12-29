@@ -34,6 +34,6 @@ def test_route_and_blinding(built, tmp_path):  # noqa: F811
         r = c.get(f"/api/explore/bygroup?unit={sp.FINE_KEY}&x=welfare&group={sp.TOP_KEY}")
         assert r.status_code == 200 and r.json()["rows"], r.text
         assert c.get(f"/api/explore/bygroup?unit={sp.FINE_KEY}&x=welfare&group=nope").status_code == 422
-        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
         assert c.put("/api/plan", headers=W, json=body).status_code == 200
         assert c.get(f"/api/explore/bygroup?unit={sp.FINE_KEY}&x=welfare&group={sp.TOP_KEY}").status_code == 403
