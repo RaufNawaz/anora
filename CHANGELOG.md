@@ -26,6 +26,10 @@ Not released. The alpha's green floor and its plumbing (docs/PLAN_1_0.md), so fa
   Code view's scripts, the log when it is started or upgraded, and the rest written through `write_text`) are written
   whole or not at all: a crash, an error or a full disk mid-write leaves the old file as it was, where it could leave
   it empty or cut short. A new project's .gitignore also ignores `.*.anora-tmp`, the name of such a write in progress.
+  So are the saved reruns (analyses/runs/, which a package carries), a test's per-unit values (analyses/units/) and
+  its specification curve (analyses/curves/), crosswalks/*.tsv, the checks CSVs, the log git's merge driver writes
+  (a write that fails leaves it as it was and exits 1 with one sentence, so git reports a conflict), the appendix's
+  .docx, and a paper output or problem report written with `--out`.
 - A Plan view opened earlier (in this tab or another) can no longer overwrite a newer plan: Save after "Add to plan"
   on the Test form used to drop the added test. `GET /api/plan` gives `file_sha256` (of plan.toml's bytes); `PUT
   /api/plan`, and an amendment that sends a plan, need it back as `base_sha256` and answer 409, writing nothing, when
@@ -42,6 +46,14 @@ Not released. The alpha's green floor and its plumbing (docs/PLAN_1_0.md), so fa
   writing nothing, when the file is not that version now; null over a file that exists is a conflict too, where it
   wrote over it. "Save over it" replaces the version on disk now, not one it never saw. Two course tasks added at
   once are both kept, with their own ids, where one could be lost and both called the same.
+- Keeping a variable from a run (`POST /api/code/keep`) asks whether the name exists, with which values and which
+  file owns it, when it keeps, not as the run saw it: a variable kept from another file since the run now needs
+  "replace" (409 without it), where its values were replaced unasked, and a file renamed since stays its owner,
+  where the recipe went back to the old name. Two keeps at once, or a keep and a rename, are one at a time, so two
+  new variables no longer get the same number. A keep from a run whose file was renamed or deleted since is refused
+  (409, "run it again"), where the variable was kept as owned by a file that is gone; a keep and a delete of its file
+  are one at a time too. A variable kept from a file after Add to main put that file's code in a main file is now
+  left out of the main file's table, which loaded it while the main file's code made it again.
 - Formats: unchanged (project `format_version` 1, log v2).
 
 ## 0.0.1

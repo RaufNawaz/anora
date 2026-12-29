@@ -566,9 +566,9 @@ def run_local(project_dir, ctx: Context, entry: dict, lang: str, timeout: float 
             out.update(ok=cmp["ok"], worst=cmp["worst"], floor=cmp["floor"], problems=cmp["problems"], n=got["n"],
                        want_n=entry["n"],
                        terms=rows, log_tail=portable(got["log_tail"], tmp), seconds=round(got["seconds"], 1))
-    path = Path(project_dir) / RUNS / f"{entry['id']}_{lang}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(_plain(out), ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    from anora import project as proj
+    proj.write_text(Path(project_dir) / RUNS / f"{entry['id']}_{lang}.json",          # a package carries it
+                    json.dumps(_plain(out), ensure_ascii=False, indent=1) + "\n")
     # Each rerun is chained (PLAN_1_0 F10): which test, in what, and whether it agreed.
     append_event(project_dir, {"event": "rerun", "of": entry["id"], "lang": lang,
                                "version": (out["program"] or {}).get("version"), "ok": out["ok"],

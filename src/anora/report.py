@@ -674,6 +674,7 @@ def cli(project, out, say) -> int:
     if out is None:
         say(text.rstrip("\n"))
         return 0
-    Path(out).write_text(text, encoding="utf-8", newline="\n")
+    from anora.project import write_text
+    write_text(Path(out), text)                     # whole or not at all; a FIFO or /dev/stdout written in place
     say(f"Wrote the problem report to {out}. Nothing was sent: read it, then attach it to an issue yourself.")
     return 0

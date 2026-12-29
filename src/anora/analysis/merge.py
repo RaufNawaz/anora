@@ -175,8 +175,8 @@ def raise_format(project_dir) -> bool:
 
 def driver(base: str, ours: str, theirs: str, path: str | None = None, say=print, err=None) -> int:
     """git's merge driver: merge the three files, writing the result over ours (%A). 0 on success; 1 with one
-    sentence on stderr, ours left as it was, when the merge is refused (git then reports a conflict). path (%P) is
-    the log's path in the repository, from which the project folder (two levels up) is found."""
+    sentence on stderr, ours left as it was, when the merge is refused or ours cannot be written (git then reports a
+    conflict). path (%P) is the log's path in the repository, from which the project folder (two levels up) is found."""
     from anora.analysis.log import writing
     from anora.author import author
     err = err or (lambda m: print(m, file=sys.stderr, flush=True))
@@ -194,7 +194,11 @@ def driver(base: str, ours: str, theirs: str, path: str | None = None, say=print
     except MergeRefused as e:
         err(f"anora: the analysis log was not merged: {e}")
         return 1
-    Path(ours).write_text(text, encoding="utf-8", newline="\n")
+    try:
+        proj.write_text(Path(ours), text)                 # whole or not at all: ours stays as it was
+    except OSError as e:
+        err(f"anora: the analysis log was not merged: {ours} could not be written ({e.strerror or e}); it is as it was")
+        return 1
     if line is not None:
         n = len(line.get("aliases") or {})
         say(f"anora: analysis log merged: {line['lines']['theirs']} line(s) of theirs after {line['lines']['ours']} "

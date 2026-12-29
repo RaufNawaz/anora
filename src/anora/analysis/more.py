@@ -2235,11 +2235,9 @@ def _curve_of(ctx: Context, e: dict, dims: dict, xi: int, specs: list[dict], res
 
 def save_curve(project_dir, c: dict) -> Path:
     """Write curve c to analyses/curves/<id>.json (the last one drawn per test; a NaN raises, as JSON has none)."""
-    p = Path(project_dir) / CURVES / f"{c['id']}.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(_plain(c), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n",
-                 encoding="utf-8", newline="\n")
-    return p
+    from anora import project as proj
+    return proj.write_text(Path(project_dir) / CURVES / f"{c['id']}.json",
+                           json.dumps(_plain(c), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n")
 
 
 def read_curve(project_dir, id_) -> dict | None:
