@@ -35,9 +35,9 @@ def code(tmp_path):
     return root
 
 
-def _full_disk(monkeypatch):
+def _full_disk(monkeypatch, binary_only=False):
     """io.open (behind Path.open, Path.write_bytes and os.fdopen) gives files whose write writes half and then
-    raises ENOSPC, as a full disk does."""
+    raises ENOSPC, as a full disk does; with binary_only, only files opened in binary mode."""
     real = io.open
 
     class Half:
@@ -60,7 +60,7 @@ def _full_disk(monkeypatch):
 
     def opener(file, mode="r", *a, **k):
         f = real(file, mode, *a, **k)
-        return Half(f) if any(c in mode for c in "wa") else f
+        return Half(f) if any(c in mode for c in "wa") and (not binary_only or "b" in mode) else f
 
     monkeypatch.setattr(io, "open", opener)
 
@@ -300,3 +300,130 @@ def test_an_error_writing_a_fifo_is_raised(tmp_path):
     with pytest.raises(ValueError, match="the caller's"), proj.atomic(fifo) as f:
         f.write("x")
         raise ValueError("the caller's")
+
+
+# The other files a person keeps or a package carries (PLAN_1_0 0.1 Alpha gate, "no data-loss bug"): each writer under
+# a full disk leaves the old file byte for byte and no temporary file.
+
+def _kept(path, old: bytes, write, binary_only=False, raises=OSError):
+    """write() under a full disk raises (or returns, when raises is None) and leaves path as old, and its folder as
+    it was. Returns what write returned."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(old)
+    before = _listing(path.parent)
+    with pytest.MonkeyPatch.context() as m:
+        _full_disk(m, binary_only)
+        if raises is None:
+            got = write()
+        else:
+            with pytest.raises(raises):
+                write()
+            got = None
+    assert path.read_bytes() == old
+    assert _listing(path.parent) == before
+    return got
+
+
+def test_a_saved_run_survives_a_full_disk(p, monkeypatch):
+    from anora.analysis import jobs
+    from anora.codegen import runlocal
+
+    def fails(*a, **k):
+        raise runlocal.RunError("python: exit code 1", "Traceback\n" * 500)
+    monkeypatch.setattr(runlocal, "run_python", fails)
+    path = p.folder / jobs.RUNS / "sample-1_python.json"
+    _kept(path, b'{"id": "sample-1", "ok": true}\n' * 20,
+          lambda: jobs.run_local(p.folder, None, {"id": "sample-1", "spec": {}}, "python"))
+
+
+def test_the_crosswalk_rows_survive_a_full_disk(tmp_path):
+    from anora.ingest import crosswalk as cw
+    rows = [{"old_id": f"O{i}", "old_name": f"Old {i}", "unit_id": f"D{i}", "unit_name": f"Unit {i}", "level": 2,
+             "share_of_old": 1 / 3, "share_of_new": 0.5, "kind": "split"} for i in range(200)]
+    path = tmp_path / "crosswalks" / "old.tsv"
+    cw._write_rows(path, rows)
+    old = path.read_bytes()
+    assert old.startswith(b"old_id\told_name\t") and b"0.333333333333\t" in old and b"\r" not in old
+    _kept(path, old, lambda: cw._write_rows(path, rows[:10]))
+
+
+def test_the_checks_survive_a_full_disk(p):
+    from anora.frame import checks
+    rows = [{"check": f"c{i}", "measured": "1.0", "reference": "below 2", "result": checks.PASS,
+             "detail": "a, b\nc" if i % 2 else None} for i in range(100)]
+    path = checks.write_checks(rows, p.checks_path)
+    old = path.read_bytes()
+    assert old.startswith(b"check,measured,reference,result,detail\n") and b'"a, b\nc"' in old and b"\r\n" not in old
+    assert checks.read_checks(path) == [{**r, "detail": r["detail"] or ""} for r in rows]
+    _kept(path, old, lambda: checks.write_checks(rows[:3], path))
+
+
+def test_the_merge_driver_leaves_ours_whole_on_a_full_disk(tmp_path, capsys):
+    from test_log_merge import add
+
+    from anora.analysis import log as lg
+    base, ours, theirs = (tmp_path / n for n in ("base", "ours", "theirs"))
+    add(base, "sample", 2)
+    shutil.copytree(base, ours)
+    shutil.copytree(base, theirs)
+    add(ours, "rn", 30)
+    add(theirs, "sk", 30)
+    path = ours / lg.LOG
+    code = _kept(path, path.read_bytes(), lambda: merge.driver(str(base / lg.LOG), str(path), str(theirs / lg.LOG)),
+                 raises=None)
+    assert code == 1                                   # git's "not merged": it reports a conflict
+    err = capsys.readouterr().err.strip()
+    assert err.startswith("anora: the analysis log was not merged: ") and "No space left on device" in err
+    assert merge.driver(str(base / lg.LOG), str(path), str(theirs / lg.LOG)) == 0    # and with room, written
+    assert len(lg.read_log(ours)) == 62
+
+
+def test_the_appendix_docx_survives_a_full_disk(tmp_path, monkeypatch):
+    from anora import paper
+    for mod in (paper.appendix, paper.methods, paper.numbers):
+        monkeypatch.setattr(mod, "render", lambda pp, fmt, *a, **k: b"PK new" * 1000 if fmt == "docx" else "text\n")
+    monkeypatch.setattr(paper, "read_plan", lambda root: None)
+    pp = type("Pp", (), {"root": tmp_path})()
+    for name in paper.FILES:                           # the text files, written (atomically) before the .docx
+        proj.write_text(tmp_path / "paper" / name, "text\n")
+    _kept(tmp_path / "paper" / "appendix.docx", b"PK old" * 1000, lambda: paper.write_all(pp, tmp_path / "paper"),
+          binary_only=True)
+
+
+def test_a_docx_written_with_out_survives_a_full_disk(p, monkeypatch):
+    from anora import cli, paper
+    monkeypatch.setattr(paper, "load", lambda folder: None)
+    monkeypatch.setattr(paper.appendix, "render", lambda pp, fmt, **k: b"PK new" * 1000)
+    out = p.folder.parent / "out" / "appendix.docx"
+    _kept(out, b"PK old" * 1000, binary_only=True,
+          write=lambda: cli.main(["paper", "appendix", "--format", "docx", "--out", str(out), "--project",
+                                  str(p.folder)]))
+
+
+def test_the_problem_report_survives_a_full_disk(tmp_path, monkeypatch):
+    from anora import report
+    monkeypatch.setattr(report, "build", lambda folder: "# Anora problem report\n" * 500)
+    out = tmp_path / "report.md"
+    _kept(out, b"the report I attached last week\n", lambda: report.cli(str(tmp_path), out, say=lambda m: None))
+    assert report.cli(str(tmp_path), out, say=lambda m: None) == 0
+    assert out.read_bytes() == b"# Anora problem report\n" * 500
+
+
+def test_a_runs_units_and_a_curve_survive_a_full_disk(p):
+    from types import SimpleNamespace
+
+    from anora.analysis import log as lg
+    from anora.analysis import more
+    ctx = SimpleNamespace(tables={"district": SimpleNamespace(ids=[f"D{i}" for i in range(300)])})
+    hidden = {"idx": list(range(300)), "y": [1.5] * 300, "fitted": [1.0] * 300, "resid": [0.5] * 300}
+    lg.write_units(p.folder, "sample-1", ctx, "district", hidden)
+    path = lg.units_path(p.folder, "sample-1")
+    old = path.read_bytes()
+    assert old.startswith(b'{"id":"sample-1","unit":"district","ids":["D0",') and old.endswith(b"]}\n")
+    _kept(path, old, lambda: lg.write_units(p.folder, "sample-1", ctx, "district", {**hidden, "y": [2.5] * 300}))
+    c = {"id": "sample-1", "items": [{"rank": k, "b": 0.25, "note": "ā"} for k in range(300)]}
+    path = more.save_curve(p.folder, c)
+    old = path.read_bytes()
+    assert old.startswith('{"id":"sample-1","items":[{"rank":0,"b":0.25,"note":"ā"}'.encode()) and old.endswith(b"]}\n")
+    _kept(path, old, lambda: more.save_curve(p.folder, {**c, "items": c["items"][:5]}))
+    assert more.read_curve(p.folder, "sample-1") == c

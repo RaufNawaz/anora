@@ -81,6 +81,4 @@ def write_all(pp: Paper, folder) -> list:
         texts |= {"plan_report.md": prereg_report.render(pp.root, "md"),
                   "plan_report.tex": prereg_report.render(pp.root, "tex")}
     paths = [proj.write_text(out / k, v) for k, v in texts.items()]
-    d = out / "appendix.docx"
-    d.write_bytes(appendix.render(pp, "docx"))
-    return [*paths, d]
+    return [*paths, proj.write_bytes(out / "appendix.docx", appendix.render(pp, "docx"))]

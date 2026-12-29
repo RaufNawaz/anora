@@ -1175,8 +1175,7 @@ def cmd_paper(args) -> int:
         return EXIT_OK
     path = Path(args.out)
     if isinstance(out, bytes):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(out)
+        proj.write_bytes(path, out)
     else:
         proj.write_text(path, out)
     written = [path]

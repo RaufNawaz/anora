@@ -494,10 +494,8 @@ def write_units(project_dir, id_, ctx: Context, unit: str, hidden: dict) -> dict
     # hidden["idx"] are the table rows the fit used, in the order of y, fitted and resid.
     out = {"id": id_, "unit": unit, "ids": [ids[int(f)] for f in hidden["idx"]],
            "y": hidden["y"], "fitted": hidden["fitted"], "resid": hidden["resid"]}
-    p = units_path(project_dir, id_)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(_plain(out), separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8",
-                 newline="\n")
+    from anora import project as proj
+    proj.write_text(units_path(project_dir, id_), json.dumps(_plain(out), separators=(",", ":"), allow_nan=False) + "\n")
     return out
 
 
