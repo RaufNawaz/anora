@@ -20,7 +20,9 @@
 //   every format of every Paper output the test allows (results table, coefficient plot, summary statistics,
 //     correlations, quantile regressions, spatial models, specification checks, appendix, methods paragraph, numbers:
 //     LaTeX, LaTeX document, Markdown, Word, CSV, SVG), from the links the Export menus give;
-//   the analysis log as CSV, Markdown and JSON, and the replication package (POST /api/export, its zip).
+//   the analysis log as CSV, Markdown and JSON, and the replication package (POST /api/export, its zip);
+//   in the light pass, Ready to submit (Submit.tsx): Build and verify, every check's chip and none FAIL, Python's rerun
+//     passing, then its package and the referee's view as its links download them.
 // A Word file or a zip is read entry by entry (stored or deflated). Each fails if "--accent", "var(--" or a sentinel
 // (as #rrggbb or a name, or as a PDF's three fractions) is in it. The settings are put back at the end. No console error.
 // Exits 1 on any failure.
@@ -297,6 +299,24 @@ async function runOne(browser, theme) {
       }
     }
     ok(`${links.length} Paper exports read, of ${parts.size} outputs: ${[...parts].join(", ")}`);
+
+    // Ready to submit (Submit.tsx), once: the package built and checked in a clean folder, the chips each check's result,
+    // Python's rerun among them; the package and the referee's view, as its two links download them, are exports too.
+    if (theme === "light") {
+      const box = page.locator("[data-host=cj] .paper-submit");
+      await box.locator(".paper-submit-go").click();
+      await box.locator(".paper-out").waitFor({ timeout: 600000 });
+      const chips = await box.locator(".paper-submit-line .tag").evaluateAll((ts) => ts.map((t) => [t.textContent.trim(), t.dataset.result]));
+      const said = (await box.locator(".paper-out").innerText()).replace(/\s+/g, " ");
+      if (!chips.length || chips.some(([, r]) => r === "FAIL") || !chips.some(([t, r]) => /Python$/.test(t) && r === "PASS")
+        || !/verify_package\.py/.test(said)) fail(ctx, `Ready to submit: chips ${JSON.stringify(chips)}; "${said.slice(0, 300)}"`);
+      else ok(`Ready to submit: built and verified in a clean folder, chips ${chips.map(([t]) => t).join(", ")}`);
+      for (const name of ["Package (.zip)", "Referee’s view (.md)"]) {
+        const f = await download(page, () => box.locator("a", { hasText: name }).click());
+        judge(f.name, f.bytes);
+      }
+      ok("Ready to submit's package and referee's view downloaded and read");
+    }
 
     // The log's exports and the replication package.
     for (const f of ["csv", "md", "json"]) judge(`log.${f}`, await bytesOf(`api/analyses/export.${f}`));

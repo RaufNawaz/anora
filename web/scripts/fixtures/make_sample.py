@@ -11,7 +11,8 @@ province, XSM4, holds no value of these files). The misspelt and respelt keys ar
 sample's names (a letter doubled, the name in capitals); the parent values spell the sample's provinces in part, as
 "Moor" spells Highmoor. Testland's coordinates (60-66 E, 40-46 N: the lines, the points) are moved by one affine map
 onto a rectangle well inside the sample's coast, so no point or line falls outside it; the GeoTIFF is a 14 x 14 grid
-over the sample and one cell beyond, as Testland's is over Testland. The sample's names, ids and coast come from
+over the sample and one cell beyond, as Testland's is over Testland, and the four squares of test_polygons.geojson
+cut that grid's extent as Testland's cut its. The sample's names, ids and coast come from
 anora.sample.country (its fixed seed), so no project and no network is needed. Every value is made up (CC0). Run
 again only when the sample or a Testland file changes; the files are committed.
 """
@@ -172,6 +173,16 @@ def write_tif(out: Path, c: cty.Country) -> tuple[float, float, float, float]:
     return west, north, dx, dy
 
 
+def write_polygons(path: Path, west: float, south: float, east: float, north: float) -> None:
+    """make_dropzone.py's four squares, on the sample's grid (that file is loaded by path: this one is too, by the
+    tests)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("make_dropzone", HERE / "make_dropzone.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.write_polygons(path, west, south, east, north)
+
+
 def main(argv: list[str]) -> int:
     out = Path(argv[0]) if argv else OUT
     out.mkdir(parents=True, exist_ok=True)
@@ -187,6 +198,8 @@ def main(argv: list[str]) -> int:
     write_1252(out, text)
     write_xlsx(out, text)
     grid = write_tif(out, c)
+    west, north, dx, dy = grid
+    write_polygons(out / "test_polygons.geojson", west, round(north - 14 * dy, 4), round(west + 14 * dx, 4), north)
     print(f"wrote {out}: Testland's files under the sample's names; the grid's west, north and cells {grid}")
     return 0
 

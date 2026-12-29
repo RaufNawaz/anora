@@ -26,7 +26,10 @@
 // formats it reads; the fixture's Excel workbook, dropped on the map, opens Add data on its preview (Excel, its
 // sheets offered, another sheet read when chosen), is matched by name (every key exact) and imported; its GeoTIFF,
 // dropped in Data, shows the raster's facts and is imported as a zonal mean, every check passing, and drawn on the
-// map; its points CSV, as points with the DHS displacement, imports with its count recorded as modelled; its
+// map; its points CSV, as points with the DHS displacement, imports with its count recorded as modelled; its polygons
+// (four squares over the study area and beyond, in GeoJSON) offer Boundary years for older boundaries and, as values on
+// polygons, wait for a value column, then import a total split by area and a rate averaged by area, both modelled, every
+// unit's rate within the squares' and the units' totals no more than theirs; its
 // Windows-1252 CSV, separated by semicolons with decimal commas, is previewed with that reading named (read as UTF-8
 // it is refused with the byte that does not fit), imported, and the reading recorded in the recipe. Then the codebook
 // and dataset health (0.3): the check's other imports of test_value discarded, a test logged on the raster and the
@@ -594,6 +597,52 @@ async function runDrops(browser) {
       fail(ctx, `the points' recipe: ${JSON.stringify(pts && { kind: pts.kind, options: pts.options, n })}`);
     } else ok(`recipe: points, displacement ${pts.options.displacement} on ${pts.options.urban_column}; n_t_points modelled`);
     await shot(page, ctx, "points");
+
+    // --- values on polygons, placed on the frame's units by area (AddSteps.tsx, PolygonsStep) ---------------------
+    if (D.polygons) {
+      await page.locator("[data-host=data] .cj-view", { hasText: "Add data" }).click();
+      await page.locator("[data-host=data] input[type=file]").setInputFiles(D.polygons);
+      await page.waitForSelector("[data-host=data] input[name=poly-use]", { timeout: 30000 });
+      const pfacts = (await page.locator("[data-host=data] .data-form .facts").innerText()).replace(/\s+/g, " ");
+      if (!new RegExp(`Polygons ${D.polygons_rows}\\b`).test(pfacts) || !/Attributes 3\b/.test(pfacts) || !/Format GeoJSON/.test(pfacts)) {
+        fail(ctx, `the polygons' facts: "${pfacts}"`);
+      } else ok(`the polygons read: "${pfacts}"`);
+      await page.locator("[data-host=data] input[name=poly-use][value=boundary]").check();
+      const onward = await page.locator("[data-host=data] .data-form button", { hasText: "Continue in Boundary years" }).count();
+      await page.locator("[data-host=data] input[name=poly-use][value=values]").check();
+      await page.locator("#poly-key").fill("t_zones");
+      await page.locator("#poly-id").selectOption("zone");
+      const submit = page.locator("[data-host=data] .data-form button[type=submit]");
+      const still = (await page.locator("#poly-missing").innerText().catch(() => "")).replace(/\s+/g, " ");
+      if (onward !== 1 || !(await submit.isDisabled()) || !/a value column/.test(still)) {
+        fail(ctx, `before a value column is chosen: Continue in Boundary years ${onward}, Import disabled ${await submit.isDisabled()}, "${still}"`);
+      } else ok(`older boundaries offer "Continue in Boundary years"; with no value column Import waits: "${still}"`);
+      await page.locator("[data-host=data] select[aria-label='How zone_people is placed']").selectOption("extensive");
+      await page.locator("[data-host=data] select[aria-label='How zone_rate is placed']").selectOption("intensive");
+      await submit.click();
+      await importedChecks(page, ctx, "the polygons' values imported");
+      const z = await dataset("t_zones");
+      const col = (name) => z?.columns.find((c) => c.name === name);
+      if (z?.kind !== "polygons" || z.format !== "geojson" || !z.layer || z.options?.id_column !== "zone"
+        || JSON.stringify(z.options?.extensive) !== '["zone_people"]' || JSON.stringify(z.options?.intensive) !== '["zone_rate"]'
+        || col("zone_people")?.modelled !== true || col("zone_rate")?.modelled !== true) {
+        fail(ctx, `the polygons' recipe: ${JSON.stringify(z && { kind: z.kind, format: z.format, options: z.options, columns: z.columns })}`);
+      } else ok("recipe: polygons from GeoJSON by zone; zone_people a total split by area, zone_rate a rate averaged by area; both modelled");
+      // The squares cover the study area and beyond: every unit has a rate, each within the squares' rates, and the
+      // units' totals add to no more than the squares' (what lies outside the study area goes to no unit).
+      const placed = await page.evaluate(async (l) => {
+        const units = await (await fetch(`/api/levels/${l}/units`)).json();
+        const get = async (c) => (await (await fetch(`/api/datasets/t_zones/layer/${c}?level=${l}`)).json());
+        const [rate, people] = [await get("zone_rate"), await get("zone_people")];
+        return { n: units.length, rates: units.map((u) => rate[u.unit_id]), total: units.reduce((s, u) => s + (people[u.unit_id] ?? 0), 0) };
+      }, LEVEL);
+      const [lo, hi] = D.polygons_rate;
+      const off = placed.rates.filter((v) => typeof v !== "number" || v < lo - 1e-9 || v > hi + 1e-9);     // sums of floats
+      if (!placed.n || off.length || !(placed.total > 0 && placed.total <= 10000)) {
+        fail(ctx, `placed on level ${LEVEL}: ${placed.n} units, rates outside [${lo}, ${hi}] or missing ${JSON.stringify(off.slice(0, 5))}, total ${placed.total}`);
+      } else ok(`placed on level ${LEVEL}: all ${placed.n} units have a rate within [${lo}, ${hi}]; their totals add to ${placed.total.toFixed(1)} of the squares' 10000`);
+      await shot(page, ctx, "polygons");
+    }
 
     // --- a CSV in Windows-1252, separated by semicolons, with decimal commas (PLAN_1_0 0.2, separators) ---------
     if (D.dialect) {
