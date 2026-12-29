@@ -169,7 +169,7 @@ def raise_format(project_dir) -> bool:
     text = path.read_text(encoding="utf-8")
     new, n = _ONE.subn(f"format_version = {FORMAT}", text, count=1)
     if n:
-        path.write_text(new, encoding="utf-8", newline="\n")
+        proj.write_text(path, new)
     return bool(n)
 
 
@@ -237,8 +237,7 @@ def install(project_dir) -> list[str]:
     ga = folder / ".gitattributes"
     text = ga.read_text(encoding="utf-8") if ga.is_file() else ""
     if ATTRIBUTE not in _lines(text):
-        ga.write_text(text + ("" if not text or text.endswith("\n") else "\n") + ATTRIBUTE + "\n", encoding="utf-8",
-                      newline="\n")
+        proj.write_text(ga, text + ("" if not text or text.endswith("\n") else "\n") + ATTRIBUTE + "\n")
         done.append(f'.gitattributes: added "{ATTRIBUTE}" (commit it, so co-authors\' merges use the driver too)')
     for key, value in (("name", "Anora analysis log (a merge line with two parents)"), ("driver", command())):
         have = gitrun.run(folder, "config", "--local", "--get", f"merge.{DRIVER}.{key}").stdout.strip()

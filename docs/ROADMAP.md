@@ -40,6 +40,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   use these rather than its own copies. `classify.py`: the fit of a 0/1 model (ROC area, classification, Hosmer-Lemeshow).
 - `src/anora/spatial/`: neighbours, Moran's I, LM tests, the spatial lag, error, Durbin and SAC models (GM and ML),
   local statistics (LISA, Gi* and Gi, local Geary, join counts, LOSH, Lee's L), SKATER regions (`skater.py`).
+- Writing a project's files (PLAN_1_0's alpha gate, no bug that loses project data): `atomic`, `write_text` and
+  `write_bytes` in `src/anora/project.py` write a temporary `.<name>.<hex>.anora-tmp` beside the file, fsync it and
+  `os.replace` it in, so a crash or a full disk leaves the old file; a file a person keeps is written through them.
 - `src/anora/analysis/explore.py` and its siblings: the Explore views, descriptive, no p-values, each with a route in
   `server/explore_routes.py` whose variables `server/plan_routes.py` blinds: `bygroup.py` (a variable within each
   group), `inequality.py` (Gini, Theil, CV, the Theil split), `segregation.py` (dissimilarity, isolation, exposure,

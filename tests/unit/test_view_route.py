@@ -47,7 +47,7 @@ def test_a_column_put_is_kept_in_build_and_answered_on_any_server(setup, frame_d
     assert json.loads((p.build_dir / VIEW_FILE).read_text(encoding="utf-8")) == {
         "v": 1, "layer": {"key": "pop", "column": "pop"}}
     assert (log.read_bytes() if log.is_file() else b"") == before                    # never the log
-    assert GITIGNORE_TEXT == "build/\n" and (p.build_dir / VIEW_FILE).parent == p.folder / "build"   # never git
+    assert GITIGNORE_TEXT.startswith("build/\n") and (p.build_dir / VIEW_FILE).parent == p.folder / "build"   # never git
     # another server on the project (another port, or under the launcher) answers the same column
     with TestClient(create_app(p.folder, web_dist=tmp_path), base_url="http://127.0.0.1:8751") as other:
         assert other.get("/api/view").json()["layer"] == {"key": "pop", "column": "pop"}

@@ -256,8 +256,8 @@ def begin(project_dir, **header) -> Path:
     with writing(project_dir):
         if _raw(path):
             raise ValueError(f"{path} already holds a log")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(_sealed([_header(project_dir, **header)], ZERO), encoding="utf-8", newline="\n")
+        from anora import project as proj
+        proj.write_text(path, _sealed([_header(project_dir, **header)], ZERO))      # whole or absent
     return path
 
 
@@ -292,9 +292,8 @@ def upgrade(project_dir) -> dict:
                 objs.append({"type": "event", "event": "hide", "of": e.get("id"), "hidden": True, "ts": now,
                              "by": by, "upgraded": True})
         # Write aside and swap in: a crash mid-write leaves the v1 log whole.
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(_sealed(objs, ZERO), encoding="utf-8", newline="\n")
-        os.replace(tmp, path)
+        from anora import project as proj
+        proj.write_text(path, _sealed(objs, ZERO))
     return {"upgraded": True, "tests": len(raw), "hidden": hidden, "backup": backup}
 
 

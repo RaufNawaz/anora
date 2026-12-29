@@ -265,8 +265,7 @@ def read_matches(project: proj.Project, key: str) -> dict[tuple[str, str], dict]
 def write_matches(project: proj.Project, key: str, rows: list[dict]) -> Path:
     """Write matches/<key>.tsv sorted by key and parent, so a re-run gives the same bytes (clean diffs)."""
     path = matches_path(project, key)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
+    with proj.atomic(path, newline="") as f:             # a person's verdicts: nothing rebuilds them
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
         w.writerow(MATCH_COLUMNS)
         for r in sorted(rows, key=lambda r: (r["source_key"], r["source_parent"])):

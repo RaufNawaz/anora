@@ -22,6 +22,10 @@ Not released. The alpha's green floor and its plumbing (docs/PLAN_1_0.md), so fa
   anything; OpenFreeMap, the old default, is a choice in Settings that says it contacts tiles.openfreemap.org
   (decision 11). "None" draws a plain map (a faint graticule, the coast in heavier ink); the map's footer says
   "Basemap: none", or that OpenFreeMap could not be reached, and the basemap pills are gone.
+- A project's own files (anora.toml, sources.tsv, the recipes, the match verdicts, the plan, the paper's labels, the
+  Code view's scripts, the log when it is started or upgraded, and the rest written through `write_text`) are written
+  whole or not at all: a crash, an error or a full disk mid-write leaves the old file as it was, where it could leave
+  it empty or cut short. A new project's .gitignore also ignores `.*.anora-tmp`, the name of such a write in progress.
 - Formats: unchanged (project `format_version` 1, log v2).
 
 ## 0.0.1

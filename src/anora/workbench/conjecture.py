@@ -13,6 +13,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from anora import project as proj
 from anora.workbench import EXT, LANGS, language
 from anora.workbench import table as tb
 
@@ -74,8 +75,7 @@ def write_for(project_dir, ctx, e: dict) -> str | None:
     body = text(project_dir, ctx, e, lang)
     if "anora: table " not in body and blinded_in(project_dir, e["spec"]):    # data inline: not while blinded
         return None
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_bytes(body.encode("utf-8"))
+    proj.write_bytes(f, body.encode("utf-8"))     # whole or absent: a cut-short file would never be written again
     return rel
 
 
