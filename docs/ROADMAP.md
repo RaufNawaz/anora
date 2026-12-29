@@ -172,6 +172,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   8799, listening before `serve` prints its ready line).
 - `tools/perf/ready.py <project>`: the "Server ready" budget (PLAN_1_0 G3): `anora open` on a free port, no browser,
   timed to the first 200 from `/api/project`, each run's server stopped; numbers in docs/findings/green_floor_2027-01.md.
+- `tools/perf/budgets.py`: the plan's machine-independent budgets as data (sample built, 15 s CI or 5 s reference;
+  wheel 10 MB; server ready 3 s), each measured against its own, exit 1 when one is over; `ci.yml`'s demo step and
+  `wheel.yml` run it. The GPU rows are left out (no self-hosted job).
 - `src/anora/applog.py`: Anora's own log file, `<settings folder>/logs/anora.log` (five of 1 MB; the versions at
   start, warnings, and each failing route's type and frames, never its message), started by `serve`.
 - The browser checks: `web/scripts/verify*.cjs`, each started through `web/scripts/launch.cjs` (`VERIFY_ENGINE=chromium|webkit`,
