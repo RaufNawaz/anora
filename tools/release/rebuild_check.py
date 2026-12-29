@@ -16,9 +16,9 @@ afterwards, also on an error. In each, the wheel is built with release.yml's ste
 every step with SOURCE_DATE_EPOCH set to the commit's time, as release.yml sets it for its whole job. The two wheels'
 SHA-256s are printed and compared. --against WHEEL adds a third: the wheel release.yml has just built and will publish,
 which must be the same bytes. On any mismatch every difference between the zips is listed (a member's bytes, its
-date_time, external_attr or compress_type, a member in one zip only, the members' order) and the exit is 1; 0 when all
-are equal. The worktrees sit at two different paths, so a path that leaks into the wheel
-shows as a difference.
+date_time, external_attr or compress_type, a member in one zip only or twice in one, the members' order) and the exit
+is 1; 0 when all are equal. The worktrees sit at two different paths, so a path that leaks into the wheel shows as a
+difference.
 
 --node-modules is for a quick look only: with web/node_modules a link to a tree outside the worktree, Vite names 19 of
 web/dist's chunks with other hashes (their contents, names aside, are the same), so those two wheels agree with each
@@ -40,6 +40,7 @@ import sys
 import tempfile
 import time
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -72,8 +73,10 @@ def zip_differences(a: Path, b: Path) -> list[str]:
         by_b = {i.filename: i for i in ib}
         out += [f"{n}: only in the first" for n in na if n not in by_b]
         out += [f"{n}: only in the second" for n in nb if n not in set(na)]
-        common_a = [n for n in na if n in by_b]
-        common_b = [n for n in nb if n in set(na)]
+        out += [f"{n}: appears {c} times in the {which}" for which, names in (("first", na), ("second", nb))
+                for n, c in Counter(names).items() if c > 1]
+        common_a = list(dict.fromkeys(n for n in na if n in by_b))          # once each, so a repeated name is not an
+        common_b = list(dict.fromkeys(n for n in nb if n in set(na)))       # order change and the lists are equal sets
         if common_a != common_b:
             k = next(i for i, (x, y) in enumerate(zip(common_a, common_b)) if x != y)
             out.append(f"order: the members come in a different order (first at position {k}: "
@@ -133,6 +136,7 @@ def build(tree: Path, out: Path, epoch: str, node_modules: Path | None, log: Pat
         for label, cmd, where in steps(node_modules):
             if label == "uv build --wheel":
                 cmd = [*cmd, "-o", str(out)]
+            cmd = [shutil.which(cmd[0]) or cmd[0], *cmd[1:]]       # npm is npm.cmd on Windows: run what which() found
             t = time.monotonic()
             f.write(f"\n$ {' '.join(cmd)}   (in {where})\n")
             f.flush()
@@ -156,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="link this web/node_modules instead of running npm ci (a quick look: see above)")
     ap.add_argument("--out", type=Path, help="copy the two rebuilt wheels here (as a/ and b/)")
     args = ap.parse_args(argv)
-    for tool in ("git", "uv", *(() if args.node_modules else ("npm",))):
+    for tool in ("git", "uv", "npm"):                   # --node-modules replaces npm ci, not npm run build
         if shutil.which(tool) is None:
             raise SystemExit(f"{tool} is not on PATH")
     commit = git("rev-parse", "--verify", f"{args.commit}^{{commit}}")

@@ -99,6 +99,46 @@ def test_equal_members_in_unequal_files_still_report_something(tmp_path):
     assert len(out) == 1 and out[0].startswith("the zip files differ outside their members")
 
 
+@pytest.mark.filterwarnings("ignore:Duplicate name")
+def test_a_member_twice_in_one_zip_is_named_with_its_count(tmp_path):
+    """A build hook that adds a path twice: the two zips hold the same names, one of them repeated, so the order check
+    (zip() stops at the shorter list) found no differing position and raised StopIteration instead of listing it."""
+    a = _zip(tmp_path / "a.whl", BASE)
+    b = _zip(tmp_path / "b.whl", [*BASE, BASE[2]])
+    assert R.zip_differences(a, b) == ["anora/run.sh: appears 2 times in the second"]
+    assert R.zip_differences(b, a) == ["anora/run.sh: appears 2 times in the first"]
+
+
+def test_npm_is_needed_on_path_also_with_node_modules(monkeypatch):
+    """--node-modules replaces npm ci only; npm run build still runs, so a missing npm stops the check before any
+    worktree is made, with its own message rather than a FileNotFoundError from the first build step."""
+    monkeypatch.setattr(R.shutil, "which", lambda name: None if name == "npm" else f"/bin/{name}")
+    monkeypatch.setattr(R, "git", lambda *a, **k: pytest.fail("git ran before the PATH check"))
+    with pytest.raises(SystemExit, match="npm is not on PATH"):
+        R.main(["--node-modules", "web/node_modules"])
+
+
+def test_each_step_runs_the_program_found_on_path(monkeypatch, tmp_path):
+    """On Windows npm is npm.cmd, which subprocess.run without a shell does not find (CreateProcess adds .exe only),
+    while shutil.which does (PATHEXT): build() runs what shutil.which found, so the pre-check and the steps agree."""
+    found = {"npm": "C:/node/npm.CMD", "uv": "C:/uv/uv.EXE"}
+    monkeypatch.setattr(R.shutil, "which", found.get)
+    ran = []
+
+    def run(cmd, **kw):
+        ran.append(cmd)
+        if "-o" in cmd:
+            out = Path(cmd[cmd.index("-o") + 1])
+            out.mkdir(parents=True)
+            (out / "anora-1.0-py3-none-any.whl").write_bytes(b"")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(R.subprocess, "run", run)
+    (tmp_path / "tree" / "web").mkdir(parents=True)
+    R.build(tmp_path / "tree", tmp_path / "dist", "1700000000", None, tmp_path / "a.log")
+    assert [c[0] for c in ran] == [found["npm"], found["npm"], found["uv"], R.sys.executable, found["uv"], found["uv"]]
+
+
 def _pyproject() -> dict:
     return tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
 
