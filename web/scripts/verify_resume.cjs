@@ -14,7 +14,10 @@
 // finishing it; a read the server died under mid-file (a .part kept in its checkpoint folder), listed after the
 // restart under Unfinished with Resume and Discard, resumed by Range (the stand-in's last request "bytes=N-", 206),
 // to the same parts, hexagons and file, and the study built from it the same frame, byte for byte, as the reference;
-// a second such read discarded, its checkpoint folder gone and nothing else; no page error.
+// a second such read discarded, its checkpoint folder gone and nothing else; then, in the sample written from the start
+// screen, six tests queued at once and the server killed as soon as they are: after the restart the study's New test lists
+// those it left (at least two, or the check fails) under Unfinished (Unfinished.tsx) with Resume and Discard, Resume runs
+// one again and logs it once, Discard forgets the others and logs nothing; no page error.
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -172,6 +175,69 @@ async function restart() {
     await row2.waitFor({ state: "detached", timeout: 10000 });
     ok(!fs.existsSync(path.join(jobs, id2)) && JSON.stringify(held().sort()) === JSON.stringify(others),
       "Discard: its checkpoint folder removed, nothing else");
+
+    // 6. Tests the server died under, in a study (Unfinished.tsx): the sample written from the start screen, six tests
+    // queued there together and the server killed as soon as all six are queued; after the restart the study's New test
+    // lists those not done under Unfinished with Resume and Discard; Resume logs one once, Discard forgets the rest. The
+    // tests queue runs one at a time (analysis/jobs.py), so at most one or two finish before the kill; at least two must
+    // be left, or Discard would never be pressed, and the check fails rather than pass without it.
+    await startScreen();
+    await page.getByRole("button", { name: "Open the sample" }).click();
+    const sample = path.join(work, "sample");
+    await page.locator("#start-sample").fill(sample);
+    await page.getByRole("button", { name: "Write the sample" }).click();
+    const inStudy = (u) => new URL(u).pathname.startsWith("/p/");
+    await page.waitForURL(inStudy, { timeout: 180000 });
+    await page.waitForSelector(".rail-item", { timeout: 60000 });
+    /** A call to the study's API from its page (its base, /p/<id>/, and its session). */
+    const studyApi = (method, p, body) => page.evaluate(async ([m, p, b]) => {
+      const r = await fetch(p, { method: m, body: b === null ? undefined : JSON.stringify(b),
+        headers: { "X-Anora": "1", ...(b === null ? {} : { "Content-Type": "application/json" }) } });
+      if (!r.ok) throw new Error(`${m} ${p}: ${r.status} ${await r.text()}`);
+      return r.json();
+    }, [method, p, body ?? null]);
+    const unit = (await studyApi("GET", "api/variables")).units.find((u) => u.level === 2)?.key;
+    const spec = (n) => ({ statement: `Districts with more clinics have higher welfare (resume check ${n})`, unit,
+      y: { key: "welfare", tf: "none" }, x: [{ key: "clinics_per_10k", tf: "none", sign: "+" }], c: [], model: "ols",
+      se: "hc1", fe: null, exposure: null, weights: "contig", k: 6, perms: 20000, mperms: 9999, seed: n, places: null, composite: null });
+    const studyJobs = path.join(sample, "build", "jobs");
+    const queued = (await Promise.all([1, 2, 3, 4, 5, 6].map((n) => studyApi("POST", "api/conjectures", spec(n))))).map((r) => r.job);
+    await die();
+    server?.kill();
+    const left = queued.filter((j) => fs.existsSync(path.join(studyJobs, j)));
+    ok(left.length >= 2, `killed with tests queued or running: ${left.length} of 6 checkpoints kept in the study's build/jobs (at least 2, so one is resumed and one discarded)`);
+    await restart();
+    await startScreen();
+    await page.locator(".start-card", { hasText: "Sample country" }).first().locator(".start-card-open").click();
+    await page.waitForURL(inStudy, { timeout: 60000 });
+    const logged = async () => (await studyApi("GET", "api/analyses")).entries;
+    const before3 = await logged();
+    await page.goto(page.url().replace(/#.*$/, "") + "#view=test", { waitUntil: "domcontentloaded" });
+    const listed = page.locator(".cj-unfinished li[data-job]");
+    await listed.first().waitFor({ timeout: 30000 }).catch(() => {});
+    const rows = await listed.evaluateAll((ls) => ls.map((l) => [l.dataset.job, l.dataset.kind, l.innerText.replace(/\s+/g, " ")]));
+    ok(rows.length === left.length && rows.every(([j, k, t]) => left.includes(j) && k === "test" && /resume check \d/.test(t)
+      && /Anora stopped before it finished/.test(t) && /Resume/.test(t) && /Discard/.test(t)),
+    `after the restart, New test lists them under Unfinished with Resume and Discard: ${JSON.stringify(rows.map(([j, , t]) => [j, t.slice(0, 90)]))}`);
+    await page.screenshot({ path: path.join(shots, "unfinished-tests.png") });
+    if (rows.length >= 2) {
+      const [jobId, , text] = rows[0];
+      const statement = /Districts with more clinics have higher welfare \(resume check \d\)/.exec(text)?.[0];
+      await page.locator(`.cj-unfinished li[data-job="${jobId}"]`).getByRole("button", { name: "Resume" }).click();
+      await page.locator(`.cj-unfinished li[data-job="${jobId}"]`).waitFor({ state: "detached", timeout: 180000 }).catch(() => {});
+      const after = await logged();
+      const added = after.filter((e) => !before3.some((b) => b.id === e.id));
+      ok(added.length === 1 && added[0].statement === statement && !fs.existsSync(path.join(studyJobs, jobId)),
+        `Resume ran it again and logged it once (${JSON.stringify(added.map((e) => [e.id, e.statement]))}), its checkpoint gone`);
+      // A test resumed opens its result, as one run from the form does: back to New test for the rest.
+      await page.locator("[data-host=cj] .cj-view", { hasText: /^New test$/ }).click();
+      for (const [j] of rows.slice(1)) {
+        await page.locator(`.cj-unfinished li[data-job="${j}"]`).getByRole("button", { name: "Discard" }).click();
+        await page.locator(`.cj-unfinished li[data-job="${j}"]`).waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+      }
+      ok(!(await page.locator(".cj-unfinished").count()) && rows.slice(1).every(([j]) => !fs.existsSync(path.join(studyJobs, j)))
+        && (await logged()).length === after.length, `Discard forgot the other ${rows.length - 1}, logging nothing; Unfinished is gone`);
+    } else ok(false, `Resume and Discard not pressed: ${rows.length} under Unfinished, fewer than two`);
     ok(errors.length === 0, `no page error${errors.length ? `: ${errors.join("; ")}` : ""}`);
   } catch (e) {
     ok(false, `the check stopped: ${e.message.split("\n")[0]}`);

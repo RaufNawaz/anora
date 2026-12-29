@@ -6,7 +6,8 @@
 // section of the rail and every level, running a test and exporting a package may reach no host but 127.0.0.1
 // (localhost). The served page's policy names no other host in connect-src or img-src, and a fetch to another host
 // from the page (https://example.org) is refused by it: the fetch rejects, the page sees a securitypolicyviolation
-// for connect-src, and the ledger (GET /api/ledger) gains a "blocked" line for the host. With R's packages absent,
+// for connect-src, and the ledger (GET /api/ledger) gains a "blocked" line for the host, which Settings' Network group
+// (Network.tsx) then shows as a row, one row for each of the route's lines. With R's packages absent,
 // installed after a yes and present (VERIFY_FAKE_R=1 and the server's ANORA_RSCRIPT at tools/ci/fake_rscript.py, which
 // browser_checks.sh sets; skipped, saying so, without it): the test's R rerun is refused with the ask and nothing is
 // installed until the yes (POST /api/tools/r/install), which is an "install" line naming R's repository; then the
@@ -181,6 +182,20 @@ async function idle(page) {
     }
     if (!blocked) fail(ctx, `the ledger has no "blocked" line for ${ELSEWHERE}`);
     else ok(`the ledger lists it: ${JSON.stringify(blocked)}`);
+    // Settings' Network group (Network.tsx) shows the ledger as the route gives it: read again, the blocked line is a
+    // row naming the host, and there is a row for each line (up to the 50 it shows before "Show all").
+    await openSection(page, "settings");
+    const group = page.locator(".settings-sheet section[aria-labelledby=settings-network]");
+    const was = (await api("GET", "/api/ledger")).lines.length;
+    await group.locator("button", { hasText: "Read it again" }).click();
+    const row = group.locator(".settings-ledger tbody tr", { hasText: ELSEWHERE });
+    await row.first().waitFor({ timeout: 15000 }).catch(() => {});
+    const cells = (await row.count()) ? await row.first().locator("td").allInnerTexts() : [];
+    const rows = await group.locator(".settings-ledger tbody tr").count();
+    const lines = (await api("GET", "/api/ledger")).lines.length;      // a line may come between the two reads
+    if (cells[1] !== "Blocked" || cells[2] !== ELSEWHERE || rows < Math.min(was, 50) || rows > Math.min(lines, 50)) {
+      fail(ctx, `Settings' ledger: the row for ${ELSEWHERE} ${JSON.stringify(cells)}, ${rows} rows for the route's ${lines} lines`);
+    } else ok(`Settings' ledger shows it: "${cells.join(" | ")}", ${rows} rows for the route's ${lines} lines`);
     await page.screenshot({ path: path.join(outDir, "hosts-sections.png") });
 
     // A test, run and shown; a package exported and downloaded.

@@ -20,7 +20,8 @@
   "explore_x2": "literacy",
   "lines": "sample/test_lines.geojson",
   "drops": { "xlsx": "sample/test_values.xlsx", "xlsx_rows": 11, "raster": "sample/test_grid.tif", "points": "sample/test_points.csv", "points_rows": 7,
-    "dialect": "sample/test_values_1252.csv", "dialect_value": { "name": "Veresa", "value": 11.5 } },
+    "dialect": "sample/test_values_1252.csv", "dialect_value": { "name": "Veresa", "value": 11.5 },
+    "polygons": "sample/test_polygons.geojson", "polygons_rows": 4, "polygons_rate": [0.5, 3.5] },
   "old": {
     "values": "sample/test_old_values.csv",
     "keep": "^XSM1",

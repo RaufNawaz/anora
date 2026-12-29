@@ -149,6 +149,8 @@ licences for replication; bundling boundary files whose licence forbids redistri
   the browser job's project is `anora demo`'s sample, and `tools/ci/make_ci_project.py` builds Testland offline (through
   `web/scripts/fixtures/make_testland.py`) for the four checks that write a plan of their own (`NO_PLAN_BASE`);
   `tools/ci/browser_checks.sh` runs every browser check, each on a fresh copy with its own server;
+  `web/scripts/views.json` maps every view and rail item to the check and selector that open it, the rest exempt with a
+  reason, held to the tree by `tests/unit/test_view_inventory.py` (the 0.2-0.3 gate's "every view checked");
   `tools/browser/` holds its Playwright.
   The goldens guard (F3): `.github/CODEOWNERS` (Rauf for the goldens, tolerances, `stats/run.py`, `codegen/`) and
   `tools/ci/parity_change.sh BASE` (red without a `parity change:` line; `ci.yml`'s python job).
