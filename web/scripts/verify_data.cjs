@@ -23,7 +23,10 @@
 // back). No console error, no sideways scroll.
 // Then the one drop zone (docs/PLAN_1_0.md 0.2), once, at 1400x900 light, when the fixture names its files (`drops`
 // in testland.json): a file of a kind Anora does not read, dropped on the map, opens Add data and is refused with the
-// formats it reads; the fixture's Excel workbook, dropped on the map, opens Add data on its preview (Excel, its
+// formats it reads; a file over the server's limit (its size stubbed in the page), dropped on the map, dropped in
+// Data and chosen as old boundaries in Boundary years, is refused each time with the limit in MB and the command that
+// adds it from disk (`anora data add`; `anora crosswalk add` for old boundaries), and no request reaches POST
+// /api/datasets; the fixture's Excel workbook, dropped on the map, opens Add data on its preview (Excel, its
 // sheets offered, another sheet read when chosen), is matched by name (every key exact) and imported; its GeoTIFF,
 // dropped in Data, shows the raster's facts and is imported as a zonal mean, every check passing, and drawn on the
 // map; its points CSV, as points with the DHS displacement, imports with its count recorded as modelled; its polygons
@@ -523,6 +526,48 @@ async function runDrops(browser) {
     if (!/notes\.txt/.test(refused) || !/\.xlsx/.test(refused) || !/\.tif/.test(refused)) fail(ctx, `a .txt dropped on the map: "${refused}"`);
     else ok(`a .txt dropped on the map is refused: "${refused.replace(/\s+/g, " ")}"`);
     await page.locator("[data-host=data] .sheet-head button[aria-label='Close the data sheet']").click();
+
+    // --- a file over the server's limit (api.ts, MAX_UPLOAD_BYTES), refused in the page and never sent --------------
+    {
+      const posts = [];
+      const onRequest = (r) => { if (r.method() === "POST" && /\/api\/datasets(\?|$)/.test(r.url())) posts.push(r.url()); };
+      page.on("request", onRequest);
+      // Small files whose size reads as 300 MB in the page (the limit is 200 MB), so nothing large is made.
+      await page.evaluate(() => {
+        const size = Object.getOwnPropertyDescriptor(Blob.prototype, "size");
+        window.__verifySize = size;
+        Object.defineProperty(Blob.prototype, "size", { configurable: true, get() { return /^too_large\./.test(this.name ?? "") ? 300 * 2 ** 20 : size.get.call(this); } });
+      });
+      const said = async () => (await page.locator("[data-host=data] .failure").first().innerText({ timeout: 10000 }).catch(() => "")).replace(/\s+/g, " ");
+      const wants = (name, text, command = "anora data add") => text.startsWith(`${name} is 300 MB, over the 200 MB limit for a file added in the page.`)
+        && text.includes(`${command} <path to ${name}> --project <the project folder>`) && /The desktop app has no anora command/.test(text);
+      const big = path.join(outDir, "too_large.csv");
+      fs.writeFileSync(big, "code,value\nx,1\n");
+      await dropFile(page, ctx, big, ".stage");
+      await page.waitForSelector("[data-host=data] .data-sheet", { timeout: 10000 });
+      const onMap = await said();
+      if (!wants("too_large.csv", onMap)) fail(ctx, `a file over the limit dropped on the map: "${onMap}"`);
+      else ok(`a file over the limit dropped on the map is refused with the way forward: "${onMap}"`);
+      await page.locator("[data-host=data] .cj-view", { hasText: "Add data" }).click();
+      await dropFile(page, ctx, big, "[data-host=data] .drop");
+      const inData = await said();
+      if (!wants("too_large.csv", inData)) fail(ctx, `a file over the limit dropped in Data: "${inData}"`);
+      else ok("a file over the limit dropped in Data is refused the same way");
+      await shot(page, ctx, "too-large");
+      await page.locator("[data-host=data] .cj-view", { hasText: "Boundary years" }).click();
+      const oldBig = path.join(outDir, "too_large.geojson");
+      fs.writeFileSync(oldBig, '{"type": "FeatureCollection", "features": []}\n');
+      await page.locator("[data-host=data] input[type=file][aria-label^='The old boundaries']").setInputFiles(oldBig);
+      const inXw = await said();
+      if (!wants("too_large.geojson", inXw, "anora crosswalk add")) fail(ctx, `old boundaries over the limit in Boundary years: "${inXw}"`);
+      else ok(`old boundaries over the limit, chosen in Boundary years, are refused with anora crosswalk add: "${inXw}"`);
+      await page.waitForTimeout(500);
+      page.off("request", onRequest);
+      await page.evaluate(() => Object.defineProperty(Blob.prototype, "size", window.__verifySize));
+      if (posts.length) fail(ctx, `a file over the limit was sent: ${JSON.stringify(posts)}`);
+      else ok("none of the three was sent to POST /api/datasets");
+      await page.locator("[data-host=data] .sheet-head button[aria-label='Close the data sheet']").click();
+    }
 
     // --- Excel, dropped on the map ------------------------------------------------------------
     await dropFile(page, ctx, D.xlsx, ".stage");

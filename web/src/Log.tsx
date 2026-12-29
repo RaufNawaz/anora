@@ -4,8 +4,8 @@
 // in the adjustment's family, and the list says how many are hidden.
 import { useEffect, useRef, useState } from "react";
 import { Download, FileUp, Package } from "lucide-react";
-import { api, logExportUrl, pollJob, type AdjustMethod, type Adjusted, type Analyses, type Job, type TestId, type Variables } from "./api";
-import { capitalise, count, plural } from "./format";
+import { api, logExportUrl, MAX_UPLOAD_BYTES, pollJob, type AdjustMethod, type Adjusted, type Analyses, type Job, type TestId, type Variables } from "./api";
+import { capitalise, count, megabytes, plural } from "./format";
 import { Failure } from "./Panels";
 import { Markdown } from "./Paper";
 import { CourseSees, useSeesTitle } from "./Course";
@@ -60,6 +60,8 @@ export default function Log(props: {
 
   async function rerun(f: File) {
     setError(null);
+    // Over the server's limit it would be refused unread (app.py's WriteGuard), where the browser shows only a failed connection.
+    if (f.size > MAX_UPLOAD_BYTES) return setError(`${f.name} is ${megabytes(f.size)}, over the ${megabytes(MAX_UPLOAD_BYTES)} limit for a file added in the page: split its list of specifications into smaller files and re-run each.`);
     try {
       const { job: id } = await api.rerun(f);
       props.announce(`Re-running the specifications in ${f.name}.`);

@@ -114,6 +114,24 @@ Then `anora log verify`.
 | "sources.tsv does not record it" | the recipes that name it have not been pulled yet: `git pull`, then add again |
 | "it is one of the project's boundary files", "a GADM file", "the polygons of dataset ..." | boundary files never travel in a bundle; each co-author fetches the boundaries (`anora frame build`) |
 
+## A file is over the 200 MB limit
+
+Data and Boundary years take a file of up to 200 MB. A larger file is not sent: the page says its size and the limit,
+and names the command that adds it from where it is on disk:
+
+```
+anora data add <the file> --project <the project folder>        a table also needs --level and --key
+anora crosswalk add <the old boundaries> --project <the project folder> --id <the id column>
+```
+
+`anora data add --help` lists every option (points, rasters, values on other polygons, a table keyed by old units). The
+command has no size limit: it copies the file into the project (`build/sources/datasets/`) and reads a table, or old
+boundaries, whole into memory. The limit stays in the page because the page's preview also reads the whole file into
+memory.
+
+The desktop app has no `anora` command. There, make the file smaller than 200 MB: only the rows and columns the study
+needs, or a raster cropped to the study area.
+
 ## Reporting a problem
 
 Make a problem report and attach it to your message:

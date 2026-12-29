@@ -6,7 +6,8 @@
 // sent, with the kinds Anora reads; the server refuses it the same way. Nothing is read in the browser.
 import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import { Upload } from "lucide-react";
-import type { Preview } from "./api";
+import { MAX_UPLOAD_BYTES, type Preview } from "./api";
+import { megabytes } from "./format";
 
 /** The extensions the server reads (src/anora/ingest/table.py: FORMATS, RASTER_FORMATS, POLYGON_FORMATS). */
 export const EXTENSIONS = [".csv", ".xlsx", ".dta", ".tif", ".tiff", ".geojson", ".gpkg", ".zip"];
@@ -22,6 +23,26 @@ export function refusal(name: string): string | null {
   if (EXTENSIONS.includes(ext)) return null;
   if (ext === ".shp") return `A shapefile is several files, so ${name} was not added: zip the .shp with its .shx, .dbf and .prj and drop the .zip.`;
   return `Anora does not read ${ext ? `${ext} files` : "a file without an extension"}, so ${name} was not added. It reads ${KINDS_TEXT}.`;
+}
+
+/** The command that adds a file from disk without the upload, for tooLarge: what it also needs, what it reads into
+ * memory, and how the file can be made smaller where there is no command. */
+export interface AddFromDisk { command: string; needs: string; reads: string; smaller: string }
+export const DATA_ADD: AddFromDisk = { command: "anora data add", needs: "a table also needs --level and --key",
+  reads: "a table", smaller: " (only the rows and columns the study needs; a raster cropped to the study area)" };
+
+/** Why a file is not sent because it is over the server's limit (MAX_UPLOAD_BYTES), with the way forward, in the
+ * words of the server's 413 (src/anora/server/ingest_routes.py, too_large, which says DATA_ADD's); null when it is
+ * not too large. Checked before the upload, which the server would refuse before reading it, where the browser can
+ * show only that the connection failed. `how`: the command for the step (Boundary years has its own). */
+export function tooLarge(file: { name: string; size: number }, how: AddFromDisk = DATA_ADD): string | null {
+  if (file.size <= MAX_UPLOAD_BYTES) return null;
+  const limit = megabytes(MAX_UPLOAD_BYTES);
+  return `${file.name || "The file"} is ${megabytes(file.size)}, over the ${limit} limit for a file added in the page. Add it from `
+    + `where it is on disk with the command ${how.command} <path to ${file.name || "the file"}> --project <the `
+    + `project folder> (${how.needs}; ${how.command} --help lists every option): the `
+    + `command has no size limit, though it copies the file into the project and reads ${how.reads} whole into `
+    + `memory. The desktop app has no anora command: there, make the file smaller than ${limit}${how.smaller}.`;
 }
 
 /** The raster facts of an upload's preview (src/anora/ingest/raster.py, describe_raster). */

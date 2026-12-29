@@ -300,6 +300,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   years) in `web/src/AddSteps.tsx`, lines to `Lines.tsx`; all through `POST /api/datasets/{key}/add`
   (`server/ingest_routes.py`). `verify_data.cjs` drops `web/scripts/fixtures/testland/`'s workbook, GeoTIFF and points
   (`make_dropzone.py` writes the first two).
+- The upload limit (PLAN_1_0 0.1 Alpha gate, P5 (1)): `MAX_BODY_BYTES` and `WriteGuard` in `server/app.py`, whose 413
+  for `POST /api/datasets` is `too_large` in `server/ingest_routes.py`; the page's copy, `MAX_UPLOAD_BYTES` in
+  `web/src/api.ts` (pinned by `tests/unit/test_server_data.py`), checked before sending by `tooLarge` in `DropZone.tsx`.
 - A CSV's reading (PLAN_1_0 0.2, separators and encodings): `Dialect`, `dialect_of`, `decode` and `sniff` in
   `src/anora/ingest/table.py` (UTF-8, UTF-16 with its mark, Windows-1252, Latin-1; commas, semicolons, tabs; a decimal
   point or comma, applied by `numeric_column(..., decimal)`); the recipe's `[source]` records `encoding`, `delimiter`

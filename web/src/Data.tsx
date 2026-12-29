@@ -27,7 +27,7 @@ import { api, type AddResult, type Codebook, type Dataset, type ListedDataset, t
 import { capitalise, count, folded, levelLabel, plural, sortChecks } from "./format";
 import type { Choropleth } from "./MapView";
 import { CheckList, Failure, Sheet, SheetHead, Skeleton, type SheetSize } from "./Panels";
-import { FileDrop, formatName, ReadAgain, READINGS, refusal, type FilePreview, type Reading } from "./DropZone";
+import { FileDrop, formatName, ReadAgain, READINGS, refusal, tooLarge, type FilePreview, type Reading } from "./DropZone";
 import { toast } from "./Toasts";
 import { classify, classNote, CLASS_METHODS, placeName, type ClassMethod, type Classes } from "./classes";
 import { setSettings, useSettings } from "./settingsStore";
@@ -521,7 +521,7 @@ export function DataSheet(props: {
   /** Send a file (chosen, or dropped here or on the map) to the server and go to its kind's step; `query`: an Excel
    * sheet to read in place of the first, or a CSV's reading in place of the one the server proposes. */
   async function upload(file: File, query: Record<string, string> = {}) {
-    const refused = refusal(file.name);
+    const refused = refusal(file.name) ?? tooLarge(file);
     if (refused) {
       setStep({ kind: "add" });
       setError(refused);

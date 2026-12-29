@@ -54,6 +54,11 @@ Not released. The alpha's green floor and its plumbing (docs/PLAN_1_0.md), so fa
   (409, "run it again"), where the variable was kept as owned by a file that is gone; a keep and a delete of its file
   are one at a time too. A variable kept from a file after Add to main put that file's code in a main file is now
   left out of the main file's table, which loaded it while the main file's code made it again.
+- A file over the upload limit (200 MB), chosen or dropped in Data, dropped on the map or chosen in Boundary years,
+  is no longer sent: the page says its size and the limit in MB and names the command that adds it from disk
+  (`anora data add`, or `anora crosswalk add` for old boundaries), and that in the desktop app, which has no `anora`
+  command, the file has to be made smaller. The server's 413 for such an upload says the same, where it gave the
+  sizes in bytes and the browser could show only that the connection failed (docs/TROUBLESHOOTING.md).
 - Formats: unchanged (project `format_version` 1, log v2).
 
 ## 0.0.1

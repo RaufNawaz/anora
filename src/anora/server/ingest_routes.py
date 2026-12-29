@@ -83,17 +83,19 @@ values on other polygons, beside the table matching of app.py's add_dataset_rout
             such dataset
 
 POST /api/datasets/{key}/import (app.py) replays any kind's recipe. Every write passes app.py's
-WriteGuard; errors in what was asked are 400 or 404 with the reason, never a traceback.
+WriteGuard (an upload over its limit gets too_large's 413, naming `anora data add`); errors in what was asked are 400 or 404 with the reason, never a traceback.
 """
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import tempfile
 import threading
 from functools import partial
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import parse_qs
 
 import pandas as pd
 from fastapi import Body, FastAPI, HTTPException, Request
@@ -113,6 +115,34 @@ def project_or_404(proj):
     if proj is None:
         raise HTTPException(404, detail="datasets belong to a project; this server is serving a frame folder")
     return proj
+
+
+def megabytes(n: int) -> str:
+    """A size as the page says it (web/src/format.ts, megabytes): MB of 2**20 bytes, rounded up to one decimal so a
+    file over the limit never reads as the limit; under 1 MB, in bytes."""
+    if n < 2**20:
+        return f"{n:,} bytes"
+    return f"{math.ceil(n * 10 / 2**20) / 10:,.1f}".removesuffix(".0") + " MB"
+
+
+def too_large(name: str, size: int, limit: int) -> str:
+    """The 413 for an upload (POST /api/datasets) over `limit` bytes, in the words the page uses before it sends one
+    (web/src/DropZone.tsx, tooLarge): the limit and the way forward. `anora data add` (anora.cli, cmd_data_add) reads
+    the file where it is: no body, so no limit, though it copies the file into build/sources/datasets/ and reads a
+    table whole into memory, as the preview does. The desktop app runs Anora as a sidecar with no anora command
+    (desktop/sidecar/anora_sidecar.py; build_sidecar.sh removes the console scripts), so there the file is made smaller."""
+    return (f"{name or 'The file'} is {megabytes(size)}, over the {megabytes(limit)} limit for a file added in the page. Add it from "
+            f"where it is on disk with the command anora data add <path to {name or 'the file'}> --project <the "
+            "project folder> (a table also needs --level and --key; anora data add --help lists every option): the "
+            "command has no size limit, though it copies the file into the project and reads a table whole into "
+            f"memory. The desktop app has no anora command: there, make the file smaller than {megabytes(limit)} "
+            "(only the rows and columns the study needs; a raster cropped to the study area).")
+
+
+def upload_too_large(scope, size: int, limit: int) -> str:
+    """too_large for the upload request `scope` (its ?filename=, the last part of it only), for app.py's WriteGuard."""
+    name = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("filename", [""])[0]
+    return too_large(Path(name.replace("\\", "/")).name, size, limit)
 
 
 def add_ingest_routes(app: FastAPI, proj, index) -> None:

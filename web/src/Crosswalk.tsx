@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } 
 import { GitCompareArrows, Map as MapIcon, Upload } from "lucide-react";
 import { api, type AddResult, type Crosswalk, type CrosswalkKind, type Dataset, type LevelInfo, type Preview } from "./api";
 import { columnTitle } from "./Data";
-import type { FilePreview } from "./DropZone";
+import { tooLarge, type AddFromDisk, type FilePreview } from "./DropZone";
 import { capitalise, count, plural, sortChecks } from "./format";
 import type { FigureKey } from "./Maps";
 import type { Choropleth } from "./MapView";
@@ -99,6 +99,12 @@ export function KindsLegend(props: { kinds: KindsMap; elsewhere: { levelName: st
   );
 }
 
+/** The commands that add Boundary years' two files from disk when they are over the upload limit (DropZone.tsx, tooLarge). */
+const CROSSWALK_ADD: AddFromDisk = { command: "anora crosswalk add", needs: "it also needs --id, the old units' id column",
+  reads: "the polygons", smaller: "" };
+const BRIDGED_ADD: AddFromDisk = { command: "anora data add", needs: "a table keyed by the old units also needs "
+  + "--old-boundaries with the crosswalk's key, and --key", reads: "a table", smaller: " (only the rows and columns the study needs)" };
+
 type View =
   | { kind: "list" }
   | { kind: "setup"; preview: Preview }
@@ -140,6 +146,8 @@ export function BoundaryYears(props: {
         : `${file.name} is not a CSV or Stata (.dta) file.`);
       return;
     }
+    const big = tooLarge(file, want === "polygons" ? CROSSWALK_ADD : BRIDGED_ADD);
+    if (big) return props.onError(big);
     const p = await props.run("Reading the file", () => api.upload(file));
     if (!p) return;
     if (want === "polygons") {
