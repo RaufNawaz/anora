@@ -48,7 +48,7 @@ def workbench(monkeypatch):
     files.tree = lambda d: calls.append(("tree", d)) or [{"path": "code/a.do", "kind": "file", "writable": True, "size": 1}]
     files.read = lambda d, rel: calls.append(("read", rel)) or {"path": rel, "text": "x\n", "sha256": "s", "writable": True,
                                                                  "unit": None}
-    files.write = lambda d, rel, text, base_sha256=None: calls.append(("write", rel, text, base_sha256)) or {"path": rel,
+    files.write = lambda d, rel, text, base_sha256: calls.append(("write", rel, text, base_sha256)) or {"path": rel,
                                                                                                              "sha256": "t"}
     run = types.ModuleType("anora.workbench.run")
     run.run_file = lambda d, rel, by=None: calls.append(("run", rel, by)) or {"id": "r", "ok": True, "output": "done"}
@@ -169,7 +169,8 @@ def test_a_script_the_ai_runs_never_sees_a_blinded_column(root):
     pr.add_test(root, project_context_for(root), sp.spec())
     set_language(root, "python")
     files.create(root, "code/a.py", sp.FINE_KEY)
-    files.write(root, "code/a.py", files.read(root, "code/a.py")["text"] + "print(sorted(d.columns))\n")
+    f = files.read(root, "code/a.py")
+    files.write(root, "code/a.py", f["text"] + "print(sorted(d.columns))\n", f["sha256"])
     run = _sent("run_file", anora.open(root), {"path": "code/a.py"})
     assert run["ok"] and "'lights'" in run["output"] and "welfare" not in run["output"], run["output"]
 
@@ -182,7 +183,8 @@ def test_a_run_naming_a_blinded_variable_is_withheld_from_the_ai(root):
     from anora.workbench import files, set_language
     set_language(root, "python")
     files.create(root, "code/a.py", sp.FINE_KEY)
-    files.write(root, "code/a.py", files.read(root, "code/a.py")["text"] + "print('welfare')\n")
+    f = files.read(root, "code/a.py")
+    files.write(root, "code/a.py", f["text"] + "print('welfare')\n", f["sha256"])
     pr.draft(root, title="T", blind=True)
     pr.add_test(root, project_context_for(root), sp.spec())
     sent, err = tl.call(tl.TOOLS["run_file"], anora.open(root), {"path": "code/a.py"}, "ai:x/y")

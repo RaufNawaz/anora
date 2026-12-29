@@ -156,7 +156,7 @@ The course's routes (`anora.server.course_routes`, docs/TEACHING.md): GET and PO
 /api/course/pack, /api/course/grade, /api/course/debrief and /api/course/handin, GET /api/course/handin/{name}.zip.
 
 The code workbench is `anora.workbench` (docs/SPEC_WORKBENCH.md; the app's Code view, `/api/code`):
-`set_language(path, "stata" | "r" | "python")`; `files.tree`, `read`, `write(path, rel, text, base_sha256=None)`,
+`set_language(path, "stata" | "r" | "python")`; `files.tree`, `read`, `write(path, rel, text, base_sha256)` (the version read; None: no file),
 `create(path, rel, unit)`, `rename`, `delete` (only under code/); `run.run_file(path, rel)`, which runs a file on
 its level's table and returns what came back; `variables.keep(path, run, [{"name", "label", "replace"}])`;
 `conjecture.add_to_main(path, rel, write=False)`. `anora rebuild` re-runs the files whose variables were kept.

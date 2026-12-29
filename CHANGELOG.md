@@ -36,6 +36,12 @@ Not released. The alpha's green floor and its plumbing (docs/PLAN_1_0.md), so fa
   paper/labels.toml edited by hand while the composer is open). `GET /api/paper/labels` gives `file_sha256`; `PUT`
   needs it back as `base_sha256` and answers 409, writing nothing, when the file has changed since. The composer
   then reads the file again and says the last change was not saved.
+- The Code view's Save, "Save over it", Add to main file, a run's refresh of its file's table lines, a rename and
+  a course's new task can no longer lose a change made at the same moment. `PUT /api/code/file`, and `POST
+  /api/code/add-to-main` when it writes, need `base_sha256` (422 without it; null: there was no file) and answer 409,
+  writing nothing, when the file is not that version now; null over a file that exists is a conflict too, where it
+  wrote over it. "Save over it" replaces the version on disk now, not one it never saw. Two course tasks added at
+  once are both kept, with their own ids, where one could be lost and both called the same.
 - Formats: unchanged (project `format_version` 1, log v2).
 
 ## 0.0.1

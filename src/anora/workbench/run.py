@@ -239,7 +239,7 @@ def _run_file(project_dir, rel: str, by: str | None, run_id: str | None) -> dict
         ctx, _ = jb.ContextCache(root).get()
         new = tb.with_block(f["text"], tb.block(root, rel, unit, lang, ctx))
         if new != f["text"]:            # the load lines are Anora's: brought up to date (a rename, another table)
-            run["sha256"] = files.write(root, rel, new)["sha256"]
+            run["sha256"] = files.write(root, rel, new, f["sha256"])["sha256"]   # a save since: Conflict
             f["text"] = new
         handed = {**tb.write(root, ctx, rel, unit), "variables": list(ctx.variables)}
         (root / out_rel(rel)).unlink(missing_ok=True)

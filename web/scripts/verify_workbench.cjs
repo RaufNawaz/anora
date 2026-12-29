@@ -14,8 +14,12 @@
 // At 1400x900, light: Code: chooses Python if no language is set, makes a code file working on the fixture's level,
 // types a line into the editor, saves (the unsaved mark goes, the server has the line), runs it and reads what it
 // printed; opens the formula box, types a formula, sees it typeset, its preview's histogram and the line of code,
-// inserts the line, saves and runs, and keeps the new variable with a label (the server lists it); makes a note and sees
-// its Markdown and its $...$ typeset in the preview. Browse: every variable at the fixture's level, sorted by test_value
+// inserts the line, saves and runs, and keeps the new variable with a label (the server lists it); with the file changed
+// through the API behind an unsaved edit, Save is refused and asks (the file on disk unchanged) and "Save over it"
+// writes the page's text; Add to main file shows its diff, is refused when the main file changed under it (the main
+// file unchanged) and, shown again, writes the file's body under the main file's text; makes a note and sees
+// its Markdown and its $...$ typeset in the preview, and with the note deleted through the API behind an edit, Save
+// asks and "Save over it" writes it again. Browse: every variable at the fixture's level, sorted by test_value
 // (ascending, and the values in order), filtered by a unit's name (one row); "b" from the map opens it at the map's
 // level, "b" in the find box is a letter, and Go to anything lists it with its key. Settings: a text size applies at once; the
 // tokens and the CSS box are behind "Advanced: your CSS" (aria-expanded), shut until opened; a CSS rule applies at once; with ?safe neither does and the safe-mode notice shows; without it both apply again. AI: connects to the stub
@@ -175,6 +179,47 @@ async function code(page, act, ctx) {
     if (!kept || kept.label !== "Twice the made-up test value") fail(ctx, `the server's variables: ${JSON.stringify(kept)}`);
     else ok(`the server lists ${VAR}, labelled "${kept.label}"`);
   }
+
+  // A change on disk behind the open editor (another tab): Save is refused (409) and asks; "Save over it" replaces
+  // the version there now, sending that version's hash (the server needs base_sha256), and nothing else.
+  await typeAtEnd(page, `# mine ${STAMP}\n`);
+  const disk = await api("GET", `/api/code/file?path=${encodeURIComponent(file)}`);
+  await api("PUT", "/api/code/file", { path: file, text: `${disk.text}# theirs ${STAMP}\n`, base_sha256: disk.sha256 });
+  await page.locator(".code-tools .btn", { hasText: "Save" }).click();
+  const asked = page.locator(".code-ask[role=alert]", { hasText: "changed on disk since it was opened here" });
+  await asked.waitFor({ timeout: 15000 }).then(() => ok("a save over a change made on disk is refused, and the page asks"),
+    () => fail(ctx, "no conflict question after saving over a change made on disk"));
+  const onDisk = (await api("GET", `/api/code/file?path=${encodeURIComponent(file)}`)).text;
+  if (!onDisk.includes(`# theirs ${STAMP}`) || onDisk.includes(`# mine ${STAMP}`)) fail(ctx, `the refused save changed ${file}: ${JSON.stringify(onDisk.slice(-120))}`);
+  else ok("the refused save left the other tab's change on disk");
+  await asked.locator(".btn", { hasText: "Save over it" }).click();
+  await page.waitForFunction(() => !document.querySelector(".code-tab .code-dirty"), null, { timeout: 15000 }).catch(() => {});
+  const over = (await api("GET", `/api/code/file?path=${encodeURIComponent(file)}`)).text;
+  if (!over.includes(`# mine ${STAMP}`) || over.includes(`# theirs ${STAMP}`) || await asked.count()) fail(ctx, `Save over it: ${JSON.stringify(over.slice(-120))}, question still shown: ${await asked.count()}`);
+  else ok("Save over it wrote the page's text over the change on disk");
+
+  // Add to main file: a diff, written on accept only over the main file the diff was made from.
+  const mainRel = (await api("GET", "/api/code/state")).units.find((u) => u.key === FX.unit)?.main;
+  const readMain = () => api("GET", `/api/code/file?path=${encodeURIComponent(mainRel)}`).catch(() => null);
+  const m0 = await readMain();
+  const addToMain = async () => {
+    await page.locator(".code-tools .btn", { hasText: "Add to main file" }).click();
+    await page.waitForSelector(".code-diff", { timeout: 15000 });
+  };
+  await addToMain();
+  const elsewhere = `${m0?.text ?? ""}# main changed elsewhere ${STAMP}\n`;
+  await api("PUT", "/api/code/file", { path: mainRel, text: elsewhere, base_sha256: m0?.sha256 ?? null });
+  await page.locator(".code-diff .btn-primary", { hasText: "Accept and write it" }).click();
+  await page.locator(".code-sheet .failure .error", { hasText: "was not changed" }).waitFor({ timeout: 15000 })
+    .then(() => ok("Add to main over a main file changed since the diff is refused, and says so"), () => fail(ctx, "no refusal when the main file changed under the diff"));
+  if ((await readMain())?.text !== elsewhere) fail(ctx, `the refused Add to main changed ${mainRel}`);
+  await page.locator(".code-diff .btn", { hasText: "Cancel" }).click();
+  await addToMain();
+  await page.locator(".code-diff .btn-primary", { hasText: "Accept and write it" }).click();
+  await page.waitForSelector(".code-diff", { state: "detached", timeout: 15000 }).catch(() => {});
+  const m2 = (await readMain())?.text ?? "";
+  if (!m2.includes(`# main changed elsewhere ${STAMP}`) || !m2.includes(`print("workbench ${STAMP}", len(d))`) || !m2.includes(`from ${file}`)) fail(ctx, `${mainRel} after Add to main: ${JSON.stringify(m2.slice(-300))}`);
+  else ok(`Add to main wrote ${file}'s body under the main file's text as it was shown`);
   await sideways(page, ctx, "the Code view");
   await shot(page, "code");
 
@@ -188,6 +233,18 @@ async function code(page, act, ctx) {
     && document.querySelector(".code-preview .notes-preview .katex"), null, { timeout: 15000 })
     .then(() => ok("the note's preview: its heading, and $2x$ typeset"), async () => fail(ctx, `the note's preview: ${await page.locator(".code-preview").innerHTML().catch(() => "none")}`));
   await save(page).catch(() => fail(ctx, "the note's unsaved mark stayed after Save"));
+  // The note deleted elsewhere while open with an edit: Save is refused and asks; "Save over it" writes it again.
+  const note = `code/notes/note_${STAMP}.md`;
+  await typeAtEnd(page, `Kept ${STAMP}.\n`);
+  await api("DELETE", `/api/code/file?path=${encodeURIComponent(note)}`);
+  await page.locator(".code-tools .btn", { hasText: "Save" }).click();
+  const gone = page.locator(".code-ask[role=alert]", { hasText: "changed on disk since it was opened here" });
+  await gone.waitFor({ timeout: 15000 }).then(() => gone.locator(".btn", { hasText: "Save over it" }).click(),
+    () => fail(ctx, "no conflict question after saving a note deleted elsewhere"));
+  await page.waitForFunction(() => !document.querySelector(".code-tab .code-dirty"), null, { timeout: 15000 }).catch(() => {});
+  const back = await api("GET", `/api/code/file?path=${encodeURIComponent(note)}`).catch(() => null);
+  if (!back?.text.includes(`Kept ${STAMP}.`)) fail(ctx, `the note deleted elsewhere, after Save over it: ${JSON.stringify(back?.text ?? null)}`);
+  else ok("a note deleted elsewhere: Save asks, and Save over it writes it again with the page's text");
   await shot(page, "note");
 }
 
@@ -360,7 +417,10 @@ async function desktop(browser) {
   await code(page, act, ctx);
   await browse(page, act, ctx, false);
   await ai(page, act, ctx);
-  if (errors.length) fail(ctx, `console errors: ${errors.join(" | ")}`);
+  // The refused saves' and the refused Add to main's 409s, and the reads of the note deleted elsewhere (404), are
+  // expected: the page's own lines, and the browser's, which name no address.
+  const unexpected = errors.filter((e) => !/\/api\/code\/(file|add-to-main): 409:|\/api\/code\/file\?path=code%2Fnotes%2Fnote_[a-z0-9]+\.md: 404:|^Failed to load resource: .* (409 \(Conflict\)|404 \(Not Found\))$/.test(e));
+  if (unexpected.length) fail(ctx, `console errors: ${unexpected.join(" | ")}`);
   await context.close();
   await browseKey(browser, ctx);
   await settings(browser, ctx);

@@ -94,7 +94,8 @@ def add_to_main(project_dir, rel: str, write: bool = False, base_sha256: str | N
     """The level's main file with rel's body (its table lines left out) appended under a comment naming the file
     and its test; a main file not there yet starts with the table lines, loaded once at its top. With write False
     nothing is written and sha256 is the main file's now (None when absent), to pass back as base_sha256; with write
-    True the main file is written (Conflict unless base_sha256 is its version now) and sha256 is the new one. The
+    True the main file is written (Conflict unless base_sha256 is its version now, None: there was none, checked
+    again with the write under files.write's lock) and sha256 is the new one. The
     main file then counts the names rel owns as made by it, so its table leaves them out (Stata's gen would fail).
     Returns {main, before, after, sha256}."""
     from anora.workbench import COMMENT, Conflict, WorkbenchError, files, main_path, need_language
@@ -116,9 +117,12 @@ def add_to_main(project_dir, rel: str, write: bool = False, base_sha256: str | N
     after = top.rstrip("\n") + "\n\n" + head + "\n" + tb.without_block(f["text"]).rstrip("\n") + "\n"
     if not write:
         return {"main": main, "before": before, "after": after, "sha256": now}
-    if now is not None and base_sha256 != now:
+    if base_sha256 != now:
         raise Conflict(f"{main} changed since it was shown; look at the change again")
-    sha = files.write(project_dir, main, after)["sha256"]
+    try:
+        sha = files.write(project_dir, main, after, now)["sha256"]      # after was made from the bytes read as now
+    except Conflict:
+        raise Conflict(f"{main} changed since it was shown; look at the change again") from None
     wv.set_made(project_dir, main, set(wv.made(project_dir).get(main, [])) | set(wv.owned_by(project_dir, rel)))
     return {"main": main, "before": before, "after": after, "sha256": sha}
 

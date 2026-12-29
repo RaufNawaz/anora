@@ -99,7 +99,7 @@ export const codeApi = {
   setLanguage: (language: CodeLanguage) => send<CodeState>("PUT", apiUrl("/api/code/language"), { language }),
   tree: () => get<{ entries: CodeEntry[] }>(apiUrl("/api/code/tree")),
   read: (path: string) => get<CodeFile>(apiUrl(`/api/code/file?path=${q(path)}`)),
-  /** Refused (409) when `base_sha256` is not the file's hash on disk now; null writes regardless. */
+  /** Refused (409) when `base_sha256` is not the file's hash on disk now; null: there was no file. */
   write: (path: string, text: string, base_sha256: string | null) =>
     send<{ path: string; sha256: string }>("PUT", apiUrl("/api/code/file"), { path, text, base_sha256 }),
   /** A new file with its table lines written for `unit`; `unit` null makes a note. */

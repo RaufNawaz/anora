@@ -57,8 +57,8 @@ def test_read_and_write_keep_inside_the_folder_and_change_only_code(root):
         files.read(root, "code/none.do")
     for bad in ("anora.toml", "recipes/x.do", "code", "code/x.parquet"):
         with pytest.raises(WorkbenchError):
-            files.write(root, bad, "x")
-    w = files.write(root, "code/sub/b.py", "x = 1\r\n")         # bytes kept as given: CRLF stays
+            files.write(root, bad, "x", None)
+    w = files.write(root, "code/sub/b.py", "x = 1\r\n", None)       # bytes kept as given: CRLF stays
     assert files.read(root, "code/sub/b.py")["sha256"] == w["sha256"]
     assert (root / "code" / "sub" / "b.py").read_bytes() == b"x = 1\r\n"
     with pytest.raises(Conflict):

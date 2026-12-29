@@ -35,6 +35,7 @@ import csv
 import io
 import math
 import shutil
+import threading
 import tomllib
 import zipfile
 import zlib
@@ -57,6 +58,10 @@ SEES = ("Your lecturer sees every test you run, hidden tests included: the packa
 class CourseError(proj.ProjectError):
     """The course folder, a task or a submission cannot be read (the message says why)."""
 
+
+# A read of course.toml and the write made from it (a new course, a task added), as one step for this process: two
+# of the server's threads adding a task at once would otherwise both read the same tasks and one task be lost.
+_WRITING = threading.Lock()
 
 # What extracting a zip that is_zipfile accepts can still raise: a damaged or truncated member.
 UNZIP = (zipfile.BadZipFile, zlib.error, EOFError)
@@ -85,13 +90,20 @@ def save(course_dir, c: dict) -> Path:
 
 def new(course_dir, title: str) -> Path:
     """Start a course with this title and no task; CourseError when the folder already has a course.toml."""
-    if (Path(course_dir) / COURSE).exists():
-        raise CourseError(f"{Path(course_dir) / COURSE} already exists")
-    return save(course_dir, {"course": {"title": title}, "task": []})
+    with _WRITING:
+        if (Path(course_dir) / COURSE).exists():
+            raise CourseError(f"{Path(course_dir) / COURSE} already exists")
+        return save(course_dir, {"course": {"title": title}, "task": []})
 
 
 def task_from_test(course_dir, project_dir, test_id, prompt: str, points: float = 1, tol: float = TOL) -> dict:
     """Add a task made from a visible test of the instructor's log; its graded term is the test's first x."""
+    with _WRITING:
+        return _task_from_test(course_dir, project_dir, test_id, prompt, points, tol)
+
+
+def _task_from_test(course_dir, project_dir, test_id, prompt: str, points: float, tol: float) -> dict:
+    """task_from_test, holding _WRITING."""
     c = load(course_dir)
     tid = parse_id(test_id)
     e = next((x for x in read_log(project_dir) if x.get("id") == tid), None)
