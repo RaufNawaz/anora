@@ -187,11 +187,12 @@ def differences(record: dict | None) -> dict | None:
     if record is None:
         return None
     files = {f: s for f, s in record["files"].items() if f.startswith("tests/parity/")}
-    out = {"files": {}, "overall": {"passed": 0, "failed": 0}}
+    out = {"files": {}, "overall": {"passed": 0, "failed": 0, "failed_expected": 0}}
     for f, s in files.items():
-        out["files"][f] = {k: s[k] for k in ("passed", "failed", "not_numeric", "coverage", "unwatched")}
-        out["overall"]["passed"] += s["passed"]
-        out["overall"]["failed"] += s["failed"]
+        out["files"][f] = {k: s.get(k, 0) for k in ("passed", "failed", "failed_expected", "not_numeric", "coverage",
+                                                    "unwatched")}
+        for k in ("passed", "failed", "failed_expected"):
+            out["overall"][k] += s.get(k, 0)
         for k in ("abs", "rel", "share"):
             out["files"][f][k] = s[k]["value"] if s[k] else None
             best = out["overall"].get(k)
@@ -203,6 +204,17 @@ def differences(record: dict | None) -> dict | None:
     return out
 
 
+def _failed_n(s: dict) -> str:
+    """How many comparisons failed, and how many of those were inside tests that ended as expected failures."""
+    e = s.get("failed_expected", 0)
+    return f"{s['failed']}" + (f" ({e} of them in expected-failure tests)" if e else "")
+
+
+def _failed(s: dict) -> str:
+    n, _, rest = _failed_n(s).partition(" ")
+    return f"{n} failed" + (f" {rest}" if rest else "")
+
+
 def largest(d: dict | None, why: str) -> str:
     """The row's largest-difference cell."""
     if d is None:
@@ -211,7 +223,7 @@ def largest(d: dict | None, why: str) -> str:
     seen = sum(1 for s in files.values() if s["passed"] + s["failed"])
     cell = (f"absolute {_g(o['abs'])}" + (f" ({o['abs_file']})" if o["abs"] is not None else "")
             + f", relative {_g(o['rel'])}" + (f" ({o['rel_file']})" if o["rel"] is not None else "")
-            + f"; {o['passed']} comparisons passed, {o['failed']} failed, in {seen} of {len(files)} parity "
+            + f"; {o['passed']} comparisons passed, {_failed(o)}, in {seen} of {len(files)} parity "
             + ("file" if len(files) == 1 else "files"))
     for label in ("not covered", "partly covered", "no test ran"):
         named = [f for f, s in files.items() if s["coverage"] == label]
@@ -275,12 +287,13 @@ def difference_lines(d: dict | None, why: str) -> list[str]:
                               ("share", "share of its tolerance"))]
     seen = d.get("test_run_seen")
     if seen:
-        lines.append(f"- test_run's own record (_SEEN, its _judge): relative {_g(seen.get('rel'))} at "
+        lines.append(f"- The record test_run's _judge keeps (_SEEN), over every _judge call (test_run, test_synthetic and "
+                     f"test_project_context), to compare with the largest values above: relative {_g(seen.get('rel'))} at "
                      f"{seen.get('rel_at') or 'none'}; absolute, distribution-derived, {_g(seen.get('abs'))} at "
                      f"{seen.get('abs_at') or 'none'}")
     lines += ["", ("| File | Comparisons passed | failed | Largest absolute difference | Largest relative difference "
                    "| Largest share of its tolerance | Seen |"), "|---|---|---|---|---|---|---|"]
-    lines += [f"| `{f}` | {s['passed']} | {s['failed']} | {_g(s['abs'])} | {_g(s['rel'])} | {_g(s['share'])} | "
+    lines += [f"| `{f}` | {s['passed']} | {_failed_n(s)} | {_g(s['abs'])} | {_g(s['rel'])} | {_g(s['share'])} | "
               f"{_seen(s)} |" for f, s in d["files"].items()]
     return lines
 
@@ -341,7 +354,8 @@ def main(argv: list[str] | None = None) -> int:
     data = {"tag": args.tag, "date": args.date, "command": command, "hashes": {HASHED[k]: v for k, v in hashes.items()},
             "numerics": nums, "Stata": stata, "R": r, "results": {f: dict(c) for f, c in res.items()},
             "reproducible": {f: reproducible(f) for f in res}, "largest_difference": d, "row": the_row}
-    out.with_suffix(".json").write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    # next to the Markdown, and never the same path as it (an --out that already ends in .json)
+    (out.with_name(out.name + ".json") if out.suffix == ".json" else out.with_suffix(".json")).write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     print(the_row)
     print(f"receipt written to {out}", file=sys.stderr)
     bad = sum(c["failed"] + c["error"] for c in res.values())

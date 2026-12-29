@@ -319,12 +319,13 @@ def test_the_receipt_carries_the_largest_differences(fake_run, monkeypatch, caps
     cells = [c.strip() for c in capsys.readouterr().out.strip().strip("|").split(" | ")]
     largest = cells[8]
     assert largest.startswith("absolute 1e-07 (tests/parity/test_codegen_like.py), relative 2e-07 "
-                              "(tests/parity/test_codegen_like.py); 9 comparisons passed, 2 failed, in 4 of 5 "
-                              "parity files"), largest
+                              "(tests/parity/test_codegen_like.py); 9 comparisons passed, 2 failed (1 of them in "
+                              "expected-failure tests), in 4 of 5 parity files"), largest
     assert "not covered: tests/parity/test_approx.py" in largest
     assert "partly covered: tests/parity/test_mixed.py" in largest
     text = out.read_text(encoding="utf-8")
-    assert "| `tests/parity/test_abs.py` | 3 | 2 | 3e-10 | none | 0.3 | covered |" in text
+    assert ("| `tests/parity/test_abs.py` | 3 | 2 (1 of them in expected-failure tests) | 3e-10 | none | 0.3 | covered |"
+            in text)
     assert "| `tests/parity/test_approx.py` | 0 | 0 | none | none | none | not covered (approx line 6, " \
            "abs(a - b) <= tol line 7) |" in text
     import json
@@ -332,6 +333,35 @@ def test_the_receipt_carries_the_largest_differences(fake_run, monkeypatch, caps
     assert data["tag"] == "vT" and data["largest_difference"]["files"]["tests/parity/test_abs.py"]["abs"] == 3e-10
     assert data["largest_difference"]["overall"]["abs"] == 0.5 * (1 + 2e-7) - 0.5
     assert data["results"]["tests/parity/test_abs.py"] == {"passed": 1, "failed": 1, "xfailed": 1}
+    assert data["largest_difference"]["overall"]["failed_expected"] == 1
+
+
+def test_an_out_ending_in_json_keeps_the_markdown(fake_run, monkeypatch, capsys):
+    where, _, with_, _ = fake_run
+    pr = _tool()
+    monkeypatch.setattr(pr, "stata_version", lambda: "absent")
+    monkeypatch.setattr(pr, "r_version", lambda: "absent")
+    out = where / "receipt.json"
+    pr.main(["--tag", "vT", "--junit", str(with_), "--diffs", str(where / "diffs.json"), "--out", str(out)])
+    import json
+    assert out.read_text(encoding="utf-8").startswith("#")                 # the Markdown, not overwritten
+    assert json.loads((where / "receipt.json.json").read_text(encoding="utf-8"))["tag"] == "vT"
+
+
+def test_the_judge_record_is_read_from_a_stand_in_test_run(monkeypatch):
+    """In a public tree tests/conftest.py's stand-in test_run holds only _judge; _SEEN is in its globals."""
+    import types
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "release"))
+    try:
+        import largest_diff
+    finally:
+        sys.path.pop(0)
+    def judge():
+        return None
+    ns = {"_SEEN": {"abs": 1.5e-6, "abs_at": ".x"}}
+    stand_in = types.FunctionType(judge.__code__, ns)          # a _judge whose globals are a namespace of its own
+    monkeypatch.setitem(sys.modules, "test_run", types.SimpleNamespace(_judge=stand_in))
+    assert largest_diff.report()["test_run_seen"] == {"abs": 1.5e-6, "abs_at": ".x"}
 
 
 def test_without_a_record_the_column_says_so(tmp_path, monkeypatch, capsys):

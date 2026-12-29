@@ -45,7 +45,8 @@ _paths: dict[str, Path] = {}
 
 
 def _stats() -> dict:
-    return {"passed": 0, "failed": 0, "not_numeric": 0, "abs": None, "rel": None, "share": None}
+    # failed_expected: those of the failed ones made inside a test that ended as an expected failure (xfail)
+    return {"passed": 0, "failed": 0, "failed_expected": 0, "not_numeric": 0, "abs": None, "rel": None, "share": None}
 
 
 def _keep(s: dict, key: str, value: float, a: float, b: float, rel: float, abs_: float) -> None:
@@ -158,8 +159,8 @@ def merge(parts) -> dict:
     """The stats of several tests (or files) together."""
     s = _stats()
     for p in parts:
-        for k in ("passed", "failed", "not_numeric"):
-            s[k] += p[k]
+        for k in ("passed", "failed", "failed_expected", "not_numeric"):
+            s[k] += p.get(k, 0)
         for k in ("abs", "rel", "share"):
             if p[k] is not None and (s[k] is None or p[k]["value"] > s[k]["value"]):
                 s[k] = p[k]
@@ -182,7 +183,10 @@ def report() -> dict:
                     "unwatched": unwatched(_paths[f]) if f in _paths else []}
         files[f]["coverage"] = coverage(files[f])
         files[f]["by_test"] = tests
-    seen = getattr(sys.modules.get("test_run"), "_SEEN", None)
+    # test_run._SEEN, or, in a public tree, where tests/conftest.py's stand-in test_run holds only _judge (run by
+    # compare_goldens.judging_rules in its own namespace), the _SEEN in that _judge's globals
+    tr = sys.modules.get("test_run")
+    seen = getattr(tr, "_SEEN", None) or getattr(getattr(tr, "_judge", None), "__globals__", {}).get("_SEEN")
     return {"about": "tools/release/largest_diff.py: the largest difference among the comparisons that passed "
                      "through goldens.close and runlocal.compare (that module's docstring)",
             "overall": merge(_by_test.values()), "files": files, "outside_tests": _by_test.get(OUTSIDE),
@@ -223,6 +227,9 @@ def pytest_runtest_logreport(report):
     if report.when == "call" and not (report.skipped and not hasattr(report, "wasxfail")):
         f = report.nodeid.split("::")[0]
         _ran[f] = _ran.get(f, 0) + 1
+        s = _by_test.get(report.nodeid)
+        if s is not None and report.skipped and hasattr(report, "wasxfail"):   # the test ended as an expected failure
+            s["failed_expected"] = s["failed"]
 
 
 def pytest_sessionfinish(session):
