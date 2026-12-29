@@ -187,7 +187,8 @@ tests each: 400 lines, unique ids, the chain verifies; run on the laptop as well
 
 **F12. Status documents.** S. R. Files: `PLAN.md` (line 7, "planning only. Nothing is built."), `README.md` (line 6,
 status of 2 December), `docs/ROADMAP.md` ("Known limits"). Check: Rauf reads them. Depends: F6, F7 (the known limits
-they find). Beside: anything.
+they find). Beside: anything. Refreshed on 28 December (6598717) and 29 December 2026; Rauf's reading is still
+to come.
 
 **F13. Lint clean on the lock.** S. B1. Files: `src/anora/ai/tools.py:86`, `tests/unit/test_workbench_blinding.py:93`.
 Check: `uv run ruff check src tests`. Depends: F1 (the locked ruff). Beside: anything.
@@ -396,6 +397,9 @@ for each row whether a stranger can reproduce it (synthetic goldens yes, if A14 
 fixtures where licences allow, unmeasured; Pakistan goldens no). The "largest difference this build produced" column
 waits for 1.0 (it needs a recording hook in `tests/goldens.py`, which must leave the guarded tolerance literals
 untouched). Check: the receipt and its PARITY.md row exist for `v0.1.0`.
+29 December 2026: the column no longer waits for 1.0; `tools/release/largest_diff.py` records it without touching
+`tests/goldens.py`, and release.yml attaches the receipt on every v* tag (8144fcb). The `v0.1.0` receipt and row are
+still to be made.
 
 **G2. The install session.** S. C alone, R absent. Files: `docs/findings/alpha_install_2027-02.md` (new). The
 collaborator installs from `docs/INSTALL.md` on their own machine, opens the sample, reads its result card, runs a
@@ -574,6 +578,9 @@ The alpha gate, Friday 26 February 2027 (the vision's, by 28 February):
 4. No open bug that loses or rewrites project data.
 5. The floor gate still holds on the tag.
 
+On 4, 29 December 2026: the data-loss fixes are merged with their tests (3b09324, 2d7a6d3, 3ee3c36, 0ea8e7d, e928ba7,
+9de353b, 179a756, eb86a42); `docs/ROADMAP.md`'s known limits list what they leave, so 4 stays open.
+
 ## Risk register
 
 | # | Risk | Early sign | Likelihood | Effect | Handling | Owner |
@@ -661,6 +668,10 @@ Items marked "(if 1)" wait on decision 1.
 
 ### 0.2–0.3 (March – May 2027; P2). Gate: every view checked on both engines
 
+29 December 2026: `web/scripts/views.json` maps every view to the check that opens it, held to the tree by
+`tests/unit/test_view_inventory.py` (ddf319c); those checks pass on Chromium in CI and have not run on WebKit, so the
+gate is open.
+
 | Release | Work | Size | Main files | Checked by | Needs |
 |---|---|---|---|---|---|
 | 0.2 | The check registry: one declaration per check generating route, CLI entry, API method, blinding entry, card part, methods-reference row and palette words; the palette finds every check | M + S | `src/anora/analysis/registry.py` (new), `src/anora/analysis/more.py`, `src/anora/server/analysis_more.py`, `src/anora/server/plan_routes.py`, `src/anora/api.py`, `src/anora/cli.py`, `web/src/api.ts`, `web/src/ResultExtras.tsx`, `web/src/Palette.tsx`, `docs/API.md` | A test that every `*_of` in `more.py` is registered and blinded; the palette finds "moran" | — |
@@ -728,6 +739,10 @@ volunteer has it), nobody helping, the session filed in `docs/findings/`. Call (
 source a stranger can fetch; Rauf's Pakistan data include sources with no open licence stated (128 PBS indicators)
 or their own terms of use (46 DHS), so with it the volunteer first obtains access under each source's terms. Code freeze is rc1; what is not done
 moves to 1.1.
+
+29 December 2026, toward P6 and the 1.0 gate, neither run on a tag yet: the parity receipt's largest-difference column
+(8144fcb), and the wheel rebuilt from its commit and compared with the one release.yml publishes (3ad3f94; signing
+and the desktop installers not covered).
 
 **After 1.0** (the vision's build order). 1.1, August 2028 (January 2029 if 1.0 slips): geoBoundaries in New study
 (if decision 10), per-project PMTiles, two more catalog sources, pinned notes. 1.2, January 2029 (August 2029 if 1.0 slips):

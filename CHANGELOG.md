@@ -15,7 +15,11 @@ Not released. The alpha's green floor and its plumbing (docs/PLAN_1_0.md), so fa
   `uv sync --locked` (F1).
 - CI on Linux for every pull request and push to `main`: the lock, lint, the fast tests with the non-hexagon
   Pakistan goldens, the goldens guard, the map's typecheck, classes and build, `npm audit` against its recorded
-  triage, and `verify.cjs` on a synthetic project (F2, F9).
+  triage, and every browser check in `tools/ci/browser_checks.sh` on Chromium, each on a fresh copy of `anora demo`'s
+  sample with `web/scripts/fixtures/sample.json` (Testland, with `testland.json`, for the four that write a plan),
+  but the start screen's two, on `anora start` with an empty work folder, and the course's two, on the projects
+  `anora course pack` and `anora course lab` make, as the script's header says; `web/scripts/views.json` names
+  the check that opens each view, held to the tree by `tests/unit/test_view_inventory.py` (F2, F5, F9).
 - `anora --version` prints the version, and for a release build the commit and the first 12 hex of `uv.lock`'s
   SHA-256 ("from a checkout" otherwise) (A2).
 - The map's basemap is Natural Earth, bundled with Anora, so opening a project asks no other computer for
