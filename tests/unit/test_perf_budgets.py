@@ -26,15 +26,20 @@ def _tool():
     return mod
 
 
-def _fake(body: str) -> str:
-    """A stand-in for Anora: `demo FOLDER` is appended to it, so sys.argv[-1] is the folder."""
-    return shlex.join([sys.executable, "-c", body])
+def _fake(tmp_path: Path, body: str, nt: bool = os.name == "nt") -> str:
+    """A stand-in for Anora: `demo FOLDER` is appended to it, so sys.argv[-1] is the folder. The body is a file, not
+    `-c`, and the words are quoted as ready.split_command reads them on this OS (on Windows it cannot read POSIX
+    quoting, so a `-c` body with a quote in it was cut there)."""
+    script = tmp_path / "fake_anora.py"
+    script.write_text(body, encoding="utf-8")
+    words = [sys.executable, str(script)]
+    return " ".join(f'"{w}"' for w in words) if nt else shlex.join(words)
 
 
-FAST = _fake("import pathlib, sys; f = pathlib.Path(sys.argv[-1]); f.mkdir(parents=True); "
-             "(f / 'anora.toml').write_text(''); print('sample written')")
-SLOW = _fake("import time; time.sleep(1.0); print('slow sample written')")
-FAILING = _fake("import sys; print('no sample: the folder is not empty'); sys.exit(3)")
+FAST = ("import pathlib, sys; f = pathlib.Path(sys.argv[-1]); f.mkdir(parents=True); "
+        "(f / 'anora.toml').write_text(''); print('sample written')")
+SLOW = "import time; time.sleep(1.0); print('slow sample written')"
+FAILING = "import sys; print('no sample: the folder is not empty'); sys.exit(3)"
 
 
 def _row(name: str) -> str:
@@ -58,7 +63,7 @@ def test_every_budget_is_the_plans_number_in_its_row():
 
 def test_a_fast_demo_is_within_and_leaves_the_project(tmp_path, capsys):
     folder = tmp_path / "sample"
-    assert _tool().main(["--ci", "--demo", str(folder), "--anora", FAST]) == 0
+    assert _tool().main(["--ci", "--demo", str(folder), "--anora", _fake(tmp_path, FAST)]) == 0
     out = capsys.readouterr().out
     assert "sample written" in out
     assert re.search(r"Sample built offline \(CI\): \d+\.\d\d s, budget 15 s: within", out), out
@@ -68,7 +73,7 @@ def test_a_fast_demo_is_within_and_leaves_the_project(tmp_path, capsys):
 def test_a_slow_demo_is_over_and_exits_1(tmp_path, capsys, monkeypatch):
     budgets = _tool()
     monkeypatch.setitem(budgets.BUDGETS, "demo-ci", budgets.BUDGETS["demo-ci"]._replace(limit=0.5))
-    assert budgets.main(["--ci", "--demo", str(tmp_path / "s"), "--anora", SLOW]) == 1
+    assert budgets.main(["--ci", "--demo", str(tmp_path / "s"), "--anora", _fake(tmp_path, SLOW)]) == 1
     out = capsys.readouterr().out
     assert "slow sample written" in out
     assert re.search(r"Sample built offline \(CI\): 1\.\d\d s, budget 0\.5 s: OVER", out), out
@@ -77,17 +82,27 @@ def test_a_slow_demo_is_over_and_exits_1(tmp_path, capsys, monkeypatch):
 def test_the_reference_bound_is_5_s(tmp_path, capsys, monkeypatch):
     budgets = _tool()
     monkeypatch.setitem(budgets.BUDGETS, "demo-reference", budgets.BUDGETS["demo-reference"]._replace(limit=0.5))
-    assert budgets.main(["--reference", "--demo", str(tmp_path / "s"), "--anora", SLOW]) == 1
+    assert budgets.main(["--reference", "--demo", str(tmp_path / "s"), "--anora", _fake(tmp_path, SLOW)]) == 1
     assert "Sample built offline (reference machines)" in capsys.readouterr().out
-    assert budgets.main(["--ci", "--demo", str(tmp_path / "t"), "--anora", SLOW]) == 0
+    assert budgets.main(["--ci", "--demo", str(tmp_path / "t"), "--anora", _fake(tmp_path, SLOW)]) == 0
 
 
 def test_a_failing_demo_fails_with_its_output_and_is_never_within(tmp_path, capsys):
-    assert _tool().main(["--ci", "--demo", str(tmp_path / "s"), "--anora", FAILING]) == 1
+    assert _tool().main(["--ci", "--demo", str(tmp_path / "s"), "--anora", _fake(tmp_path, FAILING)]) == 1
     cap = capsys.readouterr()
     text = cap.out + cap.err
     assert "no sample: the folder is not empty" in text
     assert "exited 3" in text and "FAILED" in text and ": within" not in text
+
+
+def test_the_fakes_are_read_as_windows_reads_them(tmp_path, capsys, monkeypatch):
+    budgets = _tool()
+    split = budgets.ready.split_command
+    monkeypatch.setattr(budgets.ready, "split_command", lambda text: split(text, nt=True))
+    assert budgets.main(["--ci", "--demo", str(tmp_path / "s"), "--anora", _fake(tmp_path, FAST, nt=True)]) == 0
+    assert "sample written" in capsys.readouterr().out
+    assert budgets.main(["--ci", "--demo", str(tmp_path / "t"), "--anora", _fake(tmp_path, FAILING, nt=True)]) == 1
+    assert "no sample: the folder is not empty" in capsys.readouterr().out
 
 
 def test_a_demo_that_cannot_start_fails_without_a_traceback(tmp_path, capsys):
@@ -97,7 +112,7 @@ def test_a_demo_that_cannot_start_fails_without_a_traceback(tmp_path, capsys):
 
 
 def test_a_demo_that_hangs_is_stopped_and_fails(tmp_path, capsys):
-    hang = _fake("import time; print('hanging', flush=True); time.sleep(600)")
+    hang = _fake(tmp_path, "import time; print('hanging', flush=True); time.sleep(600)")
     assert _tool().main(["--ci", "--demo", str(tmp_path / "s"), "--anora", hang, "--timeout", "1"]) == 1
     cap = capsys.readouterr()
     assert "stopped after 1 s" in cap.out + cap.err and "hanging" in cap.out + cap.err
@@ -121,7 +136,7 @@ def test_a_wheel_just_under_and_just_over_the_bound(tmp_path, capsys):
 @pytest.mark.skipif(os.name == "nt", reason="ready.py's stand-in uses a POSIX shell's quoting")
 def test_ready_uses_ready_py_and_a_server_that_never_answers_fails(tmp_path, capsys):
     budgets = _tool()
-    never = _fake("import time; time.sleep(600)")
+    never = _fake(tmp_path, "import time; time.sleep(600)")
     assert budgets.main(["--ready", str(tmp_path), "--anora", never, "--timeout", "1", "--runs", "1"]) == 1
     cap = capsys.readouterr()
     assert "timed out" in cap.out + cap.err and "FAILED" in cap.out and ": within" not in cap.out
