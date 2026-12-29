@@ -39,7 +39,7 @@ def test_islands_and_pieces(monkeypatch):
 
 def test_route_answers_while_blinded(built, tmp_path):  # noqa: F811
     with TestClient(create_app(built, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as c:
-        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
         assert c.put("/api/plan", headers=W, json=body).status_code == 200
         assert c.get(f"/api/explore/weights?unit={sp.FINE_KEY}&weights=knn&k=4").json()["links"] == 36 * 4
         assert c.get(f"/api/explore/weights?unit={sp.FINE_KEY}&weights=rook").status_code == 422

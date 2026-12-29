@@ -371,7 +371,7 @@ async function desktop(browser) {
     c: [], model: "ols", se: "hc1", fe: null, exposure: null, weights: "contig", k: 6, perms: 199, mperms: 199, seed: 1,
     places: null, composite: null,
   };
-  await api("PUT", "/api/plan", { title: "Blinded workbench check", blind: true, tests: [{ statement: "Blinded", spec }] });
+  await api("PUT", "/api/plan", { title: "Blinded workbench check", blind: true, tests: [{ statement: "Blinded", spec }], base_sha256: null });   // no plan (checked above)
   const b = await newContext(browser, { width: 1400, height: 900 }, "light");
   await b.page.goto(url, { waitUntil: "domcontentloaded" });
   await browse(b.page, b.act, ctx, true);

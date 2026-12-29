@@ -146,7 +146,7 @@ async function flow(browser) {
     places: null, composite: null,
   };
   if (!v.variables.some((z) => z.key === "test_outcome")) throw new Error("no test_outcome in this project");
-  await must("PUT", "/api/plan", { title: "Blinded check", blind: false, tests: [{ statement: "Blinded", spec }] });
+  await must("PUT", "/api/plan", { title: "Blinded check", blind: false, tests: [{ statement: "Blinded", spec }], base_sha256: null });   // no plan (checked above)
   // Blinding turned on and saved in the Plan view: the compare map, its columns already read, says test_outcome is
   // blinded and draws neither column (before, its legend said "Reading the values…" until a reload).
   await page.locator(".rail-item[data-section=plan]").click();

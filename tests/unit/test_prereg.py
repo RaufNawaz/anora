@@ -127,7 +127,7 @@ def test_exports(root):
 def test_server_blinding_and_plan_routes(root, tmp_path):
     with TestClient(create_app(root, web_dist=tmp_path), base_url=BASE) as c:
         assert c.get("/api/plan").json()["plan"] is None
-        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
         r = c.put("/api/plan", headers=W, json=body)
         assert r.status_code == 200, r.text
         assert r.json()["state"]["blinded"] == ["welfare"]
@@ -137,7 +137,7 @@ def test_server_blinding_and_plan_routes(root, tmp_path):
         r = c.post("/api/analyses/rerun", headers=W, json=big)
         assert r.status_code == 403 and "cannot be checked" in r.json()["detail"]
         assert c.post("/api/plan/run", headers=W).status_code == 409             # not sealed
-        bad = {**body, "tests": [{"statement": "s", "spec": sp.spec(unit="nowhere")}]}
+        bad = {**body, "base_sha256": c.get("/api/plan").json()["file_sha256"], "tests": [{"statement": "s", "spec": sp.spec(unit="nowhere")}]}
         assert c.put("/api/plan", headers=W, json=bad).status_code == 422
 
         assert c.post("/api/plan/seal", headers=W).status_code == 200

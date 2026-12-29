@@ -26,6 +26,12 @@ Not released. The alpha's green floor and its plumbing (docs/PLAN_1_0.md), so fa
   Code view's scripts, the log when it is started or upgraded, and the rest written through `write_text`) are written
   whole or not at all: a crash, an error or a full disk mid-write leaves the old file as it was, where it could leave
   it empty or cut short. A new project's .gitignore also ignores `.*.anora-tmp`, the name of such a write in progress.
+- A Plan view opened earlier (in this tab or another) can no longer overwrite a newer plan: Save after "Add to plan"
+  on the Test form used to drop the added test. `GET /api/plan` gives `file_sha256` (of plan.toml's bytes); `PUT
+  /api/plan`, and an amendment that sends a plan, need it back as `base_sha256` and answer 409, writing nothing, when
+  plan.toml has changed since; a seal that sends it seals only the plan that was read. The view then reads the plan
+  again and keeps the unsaved edits below to copy. Two new planned tests saved at once are numbered, where they were
+  refused as "two planned tests are called None".
 - Formats: unchanged (project `format_version` 1, log v2).
 
 ## 0.0.1

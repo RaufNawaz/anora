@@ -345,9 +345,10 @@ async function waitFor(page, what, fn, arg, ms = 15000) {
     await api("PUT", "/api/settings", { hexagons: hexWas });
 
     // A blinded outcome is never drawn (a sealed plan lifts blinding: then there is nothing to check).
-    if ((await api("GET", "/api/plan")).state.sealed) ok("the blinded outcome not checked: the project's plan is sealed, which lifts blinding");
+    const planWas = await api("GET", "/api/plan");
+    if (planWas.state.sealed) ok("the blinded outcome not checked: the project's plan is sealed, which lifts blinding");
     else {
-      await api("PUT", "/api/plan", { title: "Follow check", blind: true, tests: [{ statement: "Blinded", spec: spec() }] });
+      await api("PUT", "/api/plan", { title: "Follow check", blind: true, tests: [{ statement: "Blinded", spec: spec() }], base_sha256: planWas.file_sha256 });
       await page.goto("about:blank");
       await page.goto(`${url}#view=result`, { waitUntil: "domcontentloaded" });
       await waitFor(page, "blinded: no Following line", (re) => new RegExp(re).test(document.querySelector(".following-text")?.textContent ?? ""), want.source, 30000);

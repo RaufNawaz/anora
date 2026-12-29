@@ -41,7 +41,7 @@ def test_view_route_and_blinding(built, tmp_path):  # noqa: F811
     url = f"/api/explore/scale?unit={sp.FINE_KEY}&keys=lights,n_shrines"
     with TestClient(create_app(built, web_dist=tmp_path), base_url="http://127.0.0.1:8750") as c:
         assert c.get(url).status_code == 200
-        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
         assert c.put("/api/plan", headers=W, json=body).status_code == 200
         assert c.get(url + ",welfare").status_code == 403 and c.get(url).status_code == 200
 

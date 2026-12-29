@@ -74,7 +74,7 @@ def test_the_write_guard(client):
 
 
 def test_preview_refused_while_blinded(client):
-    body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+    body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
     assert client.put("/api/plan", headers=W, json=body).status_code == 200
     r = client.post("/api/formula/preview", headers=W, json={"text": "y = lights + welfare", "unit": U})
     assert r.status_code == 403 and "welfare" in r.json()["detail"]

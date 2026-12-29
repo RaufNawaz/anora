@@ -410,9 +410,10 @@ export const api = {
   rerun: (file: Blob) => send<{ job: string }>("POST", apiUrl("/api/analyses/rerun"), undefined, file),
   // Pre-registration (src/anora/server/plan_routes.py; Plan.tsx).
   plan: () => get<PlanView>(apiUrl("/api/plan")),
-  putPlan: (body: PlanBody) => send<{ plan: Plan; state: PlanState }>("PUT", apiUrl("/api/plan"), body),
-  sealPlan: () => send<{ event: PlanEvent; state: PlanState }>("POST", apiUrl("/api/plan/seal")),
-  amendPlan: (reason: string, plan?: PlanBody) => send<{ event: PlanEvent; state: PlanState }>("POST", apiUrl("/api/plan/amend"), { reason, plan }),
+  // base: the file_sha256 GET /api/plan gave (null: no plan then); 409 when plan.toml has changed since.
+  putPlan: (body: PlanBody, base: string | null) => send<{ plan: Plan; state: PlanState; file_sha256: string | null }>("PUT", apiUrl("/api/plan"), { ...body, base_sha256: base }),
+  sealPlan: (base: string | null) => send<{ event: PlanEvent; state: PlanState }>("POST", apiUrl("/api/plan/seal"), { base_sha256: base }),
+  amendPlan: (reason: string, base: string | null, plan?: PlanBody) => send<{ event: PlanEvent; state: PlanState }>("POST", apiUrl("/api/plan/amend"), { reason, plan, base_sha256: base }),
   runPlan: () => send<{ jobs: { plan_id: string; job: string }[]; done: string[] }>("POST", apiUrl("/api/plan/run")),
   planText: (what: "report" | "export", format: string) => request<string>("GET", planUrl(what, format), {}, REQUEST_LIMIT_MS, true),
   // Exploration (src/anora/server/explore_routes.py; Explore.tsx).
@@ -692,7 +693,7 @@ export interface Lisa {
   k?: number;
   perms?: number; seed?: number; global_I?: number | null; global_C?: number | null; alpha: number; adjust: "fdr" | "bonferroni" | "none"; counts: Partial<Record<LisaCluster, number>>; rows: LisaRow[]; note: string;
 }
-export interface PlanView { plan: Plan | null; state: PlanState; pending: string[]; done: string[] }
+export interface PlanView { plan: Plan | null; state: PlanState; pending: string[]; done: string[]; file_sha256: string | null }
 export interface PlanEvent { event: string; ts: string; by: string; hash: string; plan_sha256: string; n_planned: number }
 export interface Flag { key: string; severity: "warning" | "note"; term: string; text: string }
 export interface LmTest { stat: Num; df: number; p: Num }

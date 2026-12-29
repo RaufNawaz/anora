@@ -9,11 +9,14 @@
 // At 1400x900, light: opens Plan from the rail; a draft; writes the title, authors and what is known,
 // turns outcome blinding on, adds the logged test's specification, saves; the blinding notice shows and the
 // server refuses a test on the planned outcome (403); the planned outcome drawn alone on the map (an address naming it)
-// is not drawn, its pill saying the plan is not sealed and offering no retry; seals (two clicks), and the pill goes; the seal's hash is shown; runs the
+// is not drawn, its pill saying the plan is not sealed and offering no retry; a stale save: with the title edited in the
+// view, a planned test is added through the API behind it (as Add to plan does), and Save is refused with the conflict
+// message, the view read again with the added test and the unsaved title kept to copy, and GET /api/plan still holds
+// the added test (removed again, saved, before the seal); seals (two clicks), and the pill goes; the seal's hash is shown; runs the
 // planned test; the log labels it "planned p1"; the report previews with p1; the OSF text downloads; a
 // changed title needs a reason and is recorded as an amendment. Then in dark the sealed plan renders, and at 390x844
 // (touch) a link to Plan says it opens on a larger screen (decision 12: the phone is a reader; reader.cjs). No console
-// error (403 from the blinding probe excepted), no sideways scroll.
+// error (403 from the blinding probe and 409 from the stale save excepted), no sideways scroll.
 const launch = require("./launch.cjs");
 const token = require("./token.cjs");
 const { phoneReader } = require("./reader.cjs");
@@ -141,6 +144,31 @@ async function flow(browser) {
   else ok("blinding on: noticed, and the server refuses a test on the outcome (403)");
   await shot(page, "draft");
 
+  // A stale save: the plan changes behind the open view (another tab, or Add to plan on the Test form), then Save.
+  await panel.locator("#plan-title").fill("A title edited in a stale view");
+  const behind = await must("GET", "/api/plan");
+  const keep = behind.plan.tests.map((t) => ({ id: t.id, statement: t.statement, spec: t.spec }));
+  await must("PUT", "/api/plan", { title: behind.plan.title, authors: behind.plan.authors, known: behind.plan.known, blind: behind.plan.blind,
+    tests: [...keep, { statement: "Added behind the view", spec: { ...spec, se: "classical" } }], base_sha256: behind.file_sha256 });
+  await act(panel.locator(".plan-save"));
+  const refused = await panel.locator(".plan-failed").innerText({ timeout: 30000 }).catch(() => "");
+  const after = await must("GET", "/api/plan");
+  const statements = after.plan.tests.map((t) => t.statement);
+  if (!/The plan changed since you opened it/.test(refused)) fail(ctx, `no conflict message after a stale save: "${refused}"`);
+  else if (!statements.includes("Added behind the view")) fail(ctx, `the test added behind the view is gone: ${JSON.stringify(statements)}`);
+  else if (after.plan.title === "A title edited in a stale view") fail(ctx, "the stale view's title was written");
+  else ok(`a stale save is refused ("${refused.trim()}"); the added test is still in GET /api/plan`);
+  await panel.locator(".plan-test", { hasText: "Added behind the view" }).waitFor({ timeout: 30000 }).then(
+    () => ok("the view was read again: the added test shows"), () => fail(ctx, "the view did not show the added test after the conflict"));
+  const kept = await panel.locator("#plan-kept").inputValue().catch(() => "");
+  if (!kept.includes("A title edited in a stale view")) fail(ctx, `the unsaved edits are not kept to copy: "${kept}"`);
+  else ok("the unsaved edits are kept below to copy");
+  await act(panel.locator(".plan-test", { hasText: "Added behind the view" }).locator("button", { hasText: "Remove" }));
+  await act(panel.locator(".plan-save"));
+  await panel.locator(".plan-test", { hasText: "Added behind the view" }).waitFor({ state: "detached", timeout: 30000 });
+  if ((await must("GET", "/api/plan")).plan.tests.length !== 1) fail(ctx, "the save after the conflict did not write");
+  else ok("saved again over the plan as read: one planned test");
+
   // The blinded outcome on the map alone (an address naming it): the pill says why and offers no retry, which cannot
   // help until the plan is sealed.
   await page.goto(new URL(`#level=${LEVEL}&layer=${encodeURIComponent(FX.outcome.key)}:test_outcome&view=plan`, url).href);
@@ -191,7 +219,7 @@ async function flow(browser) {
   ok("amendment recorded with its reason");
   await sideways(page, ctx);
   await shot(page, "sealed");
-  if (errors.filter((e) => !/403/.test(e)).length) fail(ctx, `console errors: ${errors.join(" | ")}`);
+  if (errors.filter((e) => !/\b(403|409)\b/.test(e)).length) fail(ctx, `console errors: ${errors.join(" | ")}`);
   else ok("no console errors");
   await context.close();
 }

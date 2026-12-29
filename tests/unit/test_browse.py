@@ -98,7 +98,7 @@ def test_route_and_project(built, tmp_path):
         assert r.status_code == 200 and len(r.json()["rows"]) == 5, r.text
         assert r.json() == anora.open(root).rows(unit=FINE, limit=5, sort="welfare", desc=True)
         assert c.get("/api/explore/rows?unit=nowhere").status_code == 422
-        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+        body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
         assert c.put("/api/plan", headers=W, json=body).status_code == 200
         d = c.get(f"/api/explore/rows?unit={FINE}").json()
         j = [col["key"] for col in d["columns"]].index("welfare")

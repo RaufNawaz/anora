@@ -218,7 +218,7 @@ def test_lm_tests_for_spatial_dependence(client):
     assert all(a["w"] <= b["w"] < 1 for a, b in zip(hu["low"], hu["low"][1:], strict=False))
     r = c.post("/api/conjectures", headers=W, json=sp.spec(y={"key": "a", "tf": "none"}, x=[{"key": "b", "tf": "none", "sign": "+"}], c=[]))
     j = wait(c, r.json()["job"])["result"]["id"]
-    body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}]}
+    body = {"title": "T", "blind": True, "tests": [{"statement": "s", "spec": sp.spec()}], "base_sha256": None}
     assert c.put("/api/plan", headers=W, json=body).status_code == 200
     # an instrument is named by the query, not the test: a blinded outcome cannot come in that way
     assert c.get(f"/api/analyses/{j}/iv?x=0&z=lights").status_code == 200
