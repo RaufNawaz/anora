@@ -19,7 +19,11 @@
 //   the coefficient plot's SVG names both tests' log ids in its <metadata>;
 //   the map's figure sheet previews the figure at its true size and its PNG carries the log's last hash in a tEXt
 //   chunk, its SVG in <metadata>; with a test's residuals on the map, the PNG names that test's log id as well;
-//   a row moved in the composer with B alone ticked leaves A's table in the order saved for it.
+//   a row moved in the composer with B alone ticked leaves A's table in the order saved for it;
+//   paper/labels.toml changed through the API behind the open composer (another tab), then a row renamed in the page:
+//   the save is refused (409), the composer says the labels changed elsewhere and were reloaded, shows the other
+//   tab's label, and the file keeps the other tab's change, the page's rename not written; the same with B unticked
+//   while that save waits (the PUT held): the composer ends on A's rows, not on A and B's.
 //   the chain badge in the header says the log's lines and "not anchored" (or "anchored" after the first pass);
 //   "Commit and record" commits the log (the copy is a git repository: browser_checks.sh makes it one) and the
 //   badge then reads "anchored", the anchored event's commit the repository's HEAD; the e-mail link is a mailto: to
@@ -267,7 +271,52 @@ async function runOne(browser, theme) {
     else ok("the coefficient plot's SVG names both tests' log ids and hashes in its metadata");
     const noSide = await page.evaluate(() => document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth);
     if (!noSide) fail(ctx, "the page scrolls sideways");
-    await api("PUT", "/api/paper/labels", { labels: {}, order: [], omit: [] });
+
+    // Changed elsewhere: another tab's save behind the open composer is not undone by the composer's next change.
+    const seen = await api("GET", "/api/paper/labels");
+    const elsewhere = "Changed in another tab";
+    await api("PUT", "/api/paper/labels", { labels: { ...seen.labels, [control]: elsewhere }, order: seen.order, omit: seen.omit, base_sha256: seen.file_sha256 });
+    const outside = await api("GET", "/api/paper/labels");
+    const nErr = errors.length;
+    await input.fill("Renamed in the page");
+    await input.press("Enter");
+    const said409 = await part("table").locator(".composer .failure").innerText({ timeout: 15000 }).catch(() => "");
+    const shown = await part("table").locator(`.composer-row[data-term="${control}"] input.composer-label`).inputValue().catch(() => "");
+    const now = await api("GET", "/api/paper/labels");
+    errors.push(...errors.splice(nErr).filter((e) => !/\b409\b/.test(e)));   // the refused save's 409 is expected
+    if (!/labels changed elsewhere.*reloaded; your last change was not saved/.test(said409)) fail(ctx, `no conflict message: "${said409}"`);
+    else if (now.file_sha256 !== outside.file_sha256 || now.labels[control] !== elsewhere || now.labels.test_value !== label) fail(ctx, `the other tab's change: ${JSON.stringify(now)}`);
+    else if (shown !== elsewhere) fail(ctx, `the composer was not reloaded: ${control}'s label box reads "${shown}"`);
+    else ok(`a rename over labels changed elsewhere is refused: "${said409}"; the other tab's label kept and shown`);
+    // The same refusal while B is unticked under the held save: the composer ends on A's rows, not on A and B's.
+    await api("PUT", "/api/paper/labels", { labels: { ...now.labels, [control]: `${elsewhere} again` }, order: now.order, omit: now.omit, base_sha256: now.file_sha256 });
+    let release, held;
+    const reached = new Promise((r) => { held = r; });
+    const go = new Promise((r) => { release = r; });
+    await page.route("**/api/paper/labels**", async (r) => {
+      if (r.request().method() === "PUT") { held(); await go; }
+      await r.continue();
+    });
+    const nErr2 = errors.length;
+    await input.fill("Renamed while unticking");
+    await input.press("Enter");
+    await reached;
+    await tick(B, false);
+    release();
+    const aRows = (await api("GET", `/api/paper/labels?ids=${A}`)).terms.map((t) => t.term);
+    await page.waitForFunction((w) => JSON.stringify([...document.querySelectorAll("[data-host=cj] .composer-row")].map((r) => r.dataset.term)) === w,
+      JSON.stringify(aRows), { timeout: 15000 }).catch(() => {});
+    const said2 = await part("table").locator(".composer .failure").innerText({ timeout: 15000 }).catch(() => "");
+    await page.unroute("**/api/paper/labels**");
+    errors.push(...errors.splice(nErr2).filter((e) => !/\b409\b/.test(e)));
+    const after2 = await api("GET", "/api/paper/labels");
+    if (!/labels changed elsewhere/.test(said2)) fail(ctx, `no conflict message with B unticked: "${said2}"`);
+    else if (JSON.stringify(await rows()) !== JSON.stringify(aRows)) fail(ctx, `the composer's rows after B was unticked under a refused save: ${JSON.stringify(await rows())}, A's: ${JSON.stringify(aRows)}`);
+    else if (after2.labels[control] !== `${elsewhere} again`) fail(ctx, `the other tab's second change: ${JSON.stringify(after2)}`);
+    else ok("a test unticked while a refused save waits: the composer shows the rows of the tests ticked now");
+    await tick(B, true);
+    await page.waitForFunction((n) => document.querySelectorAll("[data-host=cj] .composer-row").length === n, 4, { timeout: 15000 }).catch(() => {});
+    await api("PUT", "/api/paper/labels", { labels: {}, order: [], omit: [], base_sha256: after2.file_sha256 });
 
     // The chain badge: Commit and record, and the e-mail link.
     await page.locator("[data-host=cj] .sheet-head button[aria-label='Close this section']").click().catch(() => {});
@@ -338,6 +387,9 @@ async function runOne(browser, theme) {
     if (!rtext.includes(`test ${B}; `) && !rtext.includes(`test ${A}; `)) fail(ctx, `the residual map's PNG tEXt: ${rtext}`);
     else ok(`the residual map's figure names its test's log id: ${rtext}`);
   } finally {
+    // The browser's own line for the refused save's 409 names no address and may come after the step; any other
+    // 409 is still in errors as "HTTP 409 <address>".
+    errors.splice(0, errors.length, ...errors.filter((e) => !/^Failed to load resource: .* 409 \(Conflict\)$/.test(e)));
     if (errors.length) fail(ctx, `console errors: ${JSON.stringify(errors.slice(0, 10))}`);
     else ok("no console errors");
     await context.close();
