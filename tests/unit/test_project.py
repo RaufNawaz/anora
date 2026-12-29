@@ -138,7 +138,7 @@ def test_read_sources_rejects_a_bad_header(tmp_path):
 def test_create_writes_the_layout(tmp_path):
     p = proj.create(tmp_path / "p", bset(), cap=100)
     f = tmp_path / "p"
-    assert (f / ".gitignore").read_bytes() == b"build/\n"
+    assert (f / ".gitignore").read_bytes() == b"build/\n.*.anora-tmp\n"
     assert (f / ".gitattributes").read_bytes() == b"* text=auto eol=lf\nanalyses/log.jsonl merge=anora-log\n"
     for d in ("build/sources", "build/frame", "checks"):
         assert (f / d).is_dir()
