@@ -164,9 +164,13 @@ async function flow(browser) {
   if (!kept.includes("A title edited in a stale view")) fail(ctx, `the unsaved edits are not kept to copy: "${kept}"`);
   else ok("the unsaved edits are kept below to copy");
   await act(panel.locator(".plan-test", { hasText: "Added behind the view" }).locator("button", { hasText: "Remove" }));
+  // wait for the save's own answer: the removed row leaves the page before the PUT lands, so a GET at that moment can
+  // still read the plan from before it
+  const saved = page.waitForResponse((r) => r.request().method() === "PUT" && /\/api\/plan(\?|$)/.test(r.url()), { timeout: 30000 });
   await act(panel.locator(".plan-save"));
-  await panel.locator(".plan-test", { hasText: "Added behind the view" }).waitFor({ state: "detached", timeout: 30000 });
-  if ((await must("GET", "/api/plan")).plan.tests.length !== 1) fail(ctx, "the save after the conflict did not write");
+  const savedStatus = await saved.then((r) => r.status(), () => "no answer");
+  if (savedStatus !== 200) fail(ctx, `the save after the conflict answered ${savedStatus}`);
+  else if ((await must("GET", "/api/plan")).plan.tests.length !== 1) fail(ctx, "the save after the conflict did not write");
   else ok("saved again over the plan as read: one planned test");
 
   // The blinded outcome on the map alone (an address naming it): the pill says why and offers no retry, which cannot
