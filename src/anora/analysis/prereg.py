@@ -164,11 +164,18 @@ def _normal(d) -> dict:
 
 def read_plan(project_dir) -> dict | None:
     """analyses/plan.toml as a plan, None when there is none; PlanError when it cannot be read."""
+    return read_plan_and_sha256(project_dir)[0]
+
+
+def read_plan_and_sha256(project_dir) -> tuple[dict | None, str | None]:
+    """The plan and the SHA-256 of the bytes it was parsed from, from one read (GET /api/plan's pair: a write between
+    two reads would pair the old plan with the new file's hash, and a save from that base would pass)."""
     path = Path(project_dir) / PLAN
     if not path.is_file():
-        return None
+        return None, None
+    data = path.read_bytes()
     try:
-        return _normal(tomllib.loads(path.read_text(encoding="utf-8")))
+        return _normal(tomllib.loads(data.decode("utf-8"))), hashlib.sha256(data).hexdigest()
     except tomllib.TOMLDecodeError as e:
         raise PlanError(f"{PLAN.as_posix()} is not valid TOML: {e}") from None
 
@@ -310,9 +317,10 @@ def remove_test(project_dir, id_: str) -> dict:
     return plan
 
 
-def replace_plan(project_dir, ctx, body, base_sha256: str | None) -> dict:
+def replace_plan(project_dir, ctx, body, base_sha256: str | None) -> tuple[dict, str]:
     """The whole plan at once (PUT /api/plan), while unsealed, only over the version read: base_sha256 is the
-    file_sha256 the writer read (None: it saw no plan); PlanConflict, nothing written, when plan.toml differs now."""
+    file_sha256 the writer read (None: it saw no plan); PlanConflict, nothing written, when plan.toml differs now.
+    Returns the plan and the SHA-256 of the bytes written (the next base), not of plan.toml once the lock is let go."""
     _unsealed(project_dir)
     _same_base(project_dir, base_sha256)
     plan = _complete(ctx, _normal(body))
@@ -320,7 +328,7 @@ def replace_plan(project_dir, ctx, body, base_sha256: str | None) -> dict:
         _unsealed(project_dir)
         _same_base(project_dir, base_sha256)
         _write(project_dir, plan)
-    return plan
+    return plan, hashlib.sha256(to_toml(plan).encode("utf-8")).hexdigest()   # _write's bytes: UTF-8, LF
 
 
 # ---- sealing --------------------------------------------------------------------------------------

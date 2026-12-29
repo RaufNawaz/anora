@@ -127,6 +127,45 @@ def test_add_to_plan_then_a_stale_save(client, root):
     assert [t["statement"] for t in client.get("/api/plan").json()["plan"]["tests"]] == ["a", "added"]
 
 
+def test_a_write_during_the_get_leaves_its_pair_stale(client, root, monkeypatch):
+    """GET's plan and file_sha256 come from one read of plan.toml: a write that lands while GET works out the state
+    (another tab's Add to plan) must not give the old plan with the new file's hash, whose Save would then pass."""
+    assert client.put("/api/plan", headers=W, json=body("a", base_sha256=None)).status_code == 200
+    state, fired = pr.state, []
+
+    def state_then_a_write(r):
+        out = state(r)
+        if not fired:
+            fired.append(1)
+            pr.replace_plan(r, None, body("a", "added"), pr.file_sha256(r))
+        return out
+
+    monkeypatch.setattr(pr, "state", state_then_a_write)
+    view = client.get("/api/plan").json()
+    monkeypatch.setattr(pr, "state", state)
+    assert fired and [t["statement"] for t in view["plan"]["tests"]] == ["a"]
+    stale = {**body(), "title": "Edited in the view", "base_sha256": view["file_sha256"],
+             "tests": [{"statement": t["statement"], "spec": t["spec"], "id": t["id"]} for t in view["plan"]["tests"]]}
+    assert client.put("/api/plan", headers=W, json=stale).status_code == 409
+    assert [t["statement"] for t in pr.read_plan(root)["tests"]] == ["a", "added"]
+
+
+def test_put_gives_the_hash_of_what_it_wrote(client, root, monkeypatch):
+    """PUT's file_sha256 is the hash of the bytes it wrote, not of whatever plan.toml holds by the time it answers."""
+    state, written = pr.state, []
+
+    def a_write_then_state(r):
+        written.append(on_disk(r))                            # what the PUT wrote; then another writer's file
+        pr.proj.write_text(r / pr.PLAN, 'title = "later"\n')
+        return state(r)
+
+    monkeypatch.setattr(pr, "state", a_write_then_state)
+    r = client.put("/api/plan", headers=W, json=body("a", base_sha256=None))
+    monkeypatch.setattr(pr, "state", state)
+    assert r.status_code == 200, r.text
+    assert r.json()["file_sha256"] == sha(written[0]) != pr.file_sha256(root)
+
+
 def test_two_new_tests_in_one_save(client, root):
     """Two tests without ids (the Plan view's two added specifications, saved at once) were refused as "two planned
     tests are called None"; they are numbered."""

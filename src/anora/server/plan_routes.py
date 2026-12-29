@@ -235,11 +235,11 @@ def add_plan_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
     def get_plan():
         """The plan, its state, and which planned tests are still to run."""
         need()
-        plan, st = guarded(pr.read_plan, root), guarded(pr.state, root)
+        (plan, sha), st = guarded(pr.read_plan_and_sha256, root), guarded(pr.state, root)  # plan and sha: one read
         # Nothing is pending before the seal, or while plan.toml differs from what was sealed.
         todo, done = guarded(pr.pending, root) if st["sealed"] and not st["modified"] else ([], [])
         return body_of({"plan": plan, "state": st, "pending": [t["id"] for t in todo], "done": done,
-                        "file_sha256": pr.file_sha256(root)})
+                        "file_sha256": sha})
 
     def base(body) -> str | None:
         """The body's base_sha256, 422 without one: no client writes the plan without saying which it read."""
@@ -256,8 +256,8 @@ def add_plan_routes(app: FastAPI, project_dir) -> list[Callable[[], None]]:
         when plan.toml changed since."""
         need()
         sha = base(body)
-        plan = guarded(pr.replace_plan, root, context(), {k: v for k, v in body.items() if k != "base_sha256"}, sha)
-        return body_of({"plan": plan, "state": pr.state(root), "file_sha256": pr.file_sha256(root)})
+        plan, sha = guarded(pr.replace_plan, root, context(), {k: v for k, v in body.items() if k != "base_sha256"}, sha)
+        return body_of({"plan": plan, "state": pr.state(root), "file_sha256": sha})
 
     @app.post("/api/plan/seal")
     def seal(body: Annotated[Any, Body()] = None):
