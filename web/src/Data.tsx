@@ -1067,8 +1067,12 @@ function MatchStep(props: {
         ? { ...x, how: unit ? "confirmed" as const : "rejected" as const, unit_id: unit?.id ?? "", unit_name: unit?.name ?? "" }
         : x)) }));
       props.announce(`${r.source_key}: ${unit ? `confirmed as ${unit.name}` : "left out"}. ${res.unresolved ? `${plural(res.unresolved, "key")} still to decide.` : "Every key is decided; the dataset can be imported."}`);
-      // After React has drawn the verdict, so the row's pending mark is current.
-      window.requestAnimationFrame(() => focusNext(id));
+      // After React has drawn the verdict, so the row's pending mark is current; and only while focus is still on this
+      // row (or nowhere): an arrow key pressed in the meantime has already moved it, and that is not undone.
+      window.requestAnimationFrame(() => {
+        const at = document.activeElement as HTMLElement | null;
+        if (!at || at === document.body || at.closest<HTMLElement>(".match-row")?.dataset.id === id) focusNext(id);
+      });
     } catch (e) {
       props.onError(message(e));
       props.announce(`Not saved: ${message(e)}`);
