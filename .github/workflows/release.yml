@@ -6,6 +6,8 @@
 # check_wheel.sh also reruns the sample's first test and verifies its exported package (A3; a changed copy must fail).
 # tools/release/rebuild_check.py builds the wheel twice more from the same commit and fails unless all three are the
 # same bytes (P6, the 1.0 gate's "rebuilt from its tag"); SOURCE_DATE_EPOCH is the commit's time for the whole job.
+# On a v* tag the parity-receipt job runs tools/release/parity_receipt.py (P6: each parity file's largest difference,
+# tools/release/largest_diff.py) and attaches the receipt, its JSON and the record to the draft release.
 name: release
 on:
   push:
@@ -78,3 +80,28 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Anora $VERSION" \
             --notes "Install with docs/INSTALL.md. Built from $GITHUB_SHA." \
             release/anora-$VERSION-py3-none-any.whl release/anora-$VERSION-constraints.txt release/SHA256SUMS
+  parity-receipt:
+    needs: release
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install from the lock
+        run: uv sync --locked --python 3.12 --extra geo --extra server --extra dev
+      - name: The manual, with --strict (tests/unit/test_manual.py reads the built site)
+        run: uv run --locked --only-group docs mkdocs build --strict -f manual/mkdocs.yml
+      - name: TeX Live, so the composed table is compiled (tests/unit/test_paper_composer.py)
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends texlive-latex-base texlive-latex-recommended
+      - name: The parity receipt, slow tests included, network tests left out; Stata and R absent here, as it records
+        run: |
+          uv run --locked python tools/release/parity_receipt.py --tag "$GITHUB_REF_NAME" \
+            --out "release/parity_receipt_$GITHUB_REF_NAME.md" -- -m "not network"
+      - name: The receipt, its JSON and the record of differences, beside SHA256SUMS on the draft release
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --clobber "release/parity_receipt_$GITHUB_REF_NAME.md" \
+            "release/parity_receipt_$GITHUB_REF_NAME.json" "release/parity_receipt_$GITHUB_REF_NAME.diffs.json"

@@ -324,6 +324,9 @@ licences for replication; bundling boundary files whose licence forbids redistri
   G1, adds a row); `tools/goldens/k1_leverage1.cjs` re-records the leverage-1 rows (decision 17).
   `tools/release/parity_receipt.py --tag vX` runs `pytest tests/parity tests/unit` with a JUnit report (or reads one,
   `--junit`), writes the receipt to `build/` and prints the row; it never edits PARITY.md; `tests/unit/test_parity_receipt.py`.
+  Its largest-difference column (PLAN_1_0 P6): `tools/release/largest_diff.py`, a pytest plugin (`-p largest_diff`), wraps
+  `goldens.close` and `runlocal.compare` without changing a result and records each file's largest passing difference;
+  release.yml's parity-receipt job attaches the receipt, its JSON and that record to the draft release on a v* tag.
 - Re-recording the goldens (PLAN_1_0 A14): `tools/goldens/make_goldens.cjs` takes `PAGE`, `OUT`, `SPECS` and `CURVE`
   from the environment (unset: the Pakistan goldens); `tools/goldens/compare_goldens.py MANIFEST OUT` says how each
   re-recorded file differs (bytes, JSON text, leaves); `tests/unit/test_goldens_tools.py`.
