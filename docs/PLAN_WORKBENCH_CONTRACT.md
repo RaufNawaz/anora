@@ -67,7 +67,7 @@ variable, and the result says how many.
 class WorkbenchError(anora.project.ProjectError): ...
 def tree(project_dir) -> list[dict]                 # {"path", "kind": "file"|"dir", "writable": bool, "size": int}
 def read(project_dir, rel: str) -> dict             # {"path", "text", "sha256", "writable", "unit": str | None}
-def write(project_dir, rel: str, text: str, base_sha256: str | None = None) -> dict   # {"path", "sha256"}
+def write(project_dir, rel: str, text: str, base_sha256: str | None) -> dict   # {"path", "sha256"}
 # anora.workbench.run
 def run_file(project_dir, rel: str, by: str | None = None) -> dict    # blocking; the Run result below
 # anora.workbench.variables
@@ -75,7 +75,8 @@ def keep(project_dir, run: dict, picks: list[dict]) -> list[str]      # picks: {
 ```
 
 `path` and `rel` are POSIX paths relative to the project folder. `write` refuses anything not under
-`code/`, and a `base_sha256` that is not the file's now (it changed on disk).
+`code/`, and a `base_sha256` that is not the file's now (it changed on disk; None: there was no file), checked
+again with the write under a lock.
 
 **A Run result.**
 
@@ -89,7 +90,8 @@ def keep(project_dir, run: dict, picks: list[dict]) -> list[str]      # picks: {
 ```
 
 **HTTP.** All under `/api/code`; errors are `{"detail": "..."}`, 400 for a bad request, 404 for no such
-file, 409 for a conflict, 403 while blinded.
+file, 409 for a conflict, 422 for a write without `base_sha256` (`PUT /file`, and `POST /add-to-main` with
+`write` true), 403 while blinded.
 
 | Route | Body or query | Answer |
 |---|---|---|

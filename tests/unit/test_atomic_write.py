@@ -102,7 +102,7 @@ def test_a_failed_write_leaves_the_code_file_whole(code, monkeypatch, how):
     before = _listing(code)
     FAILURES[how](monkeypatch)
     with pytest.raises((OSError, KeyboardInterrupt)):
-        files.write(code, "code/a.py", "y = 2\n" * 5000)
+        files.write(code, "code/a.py", "y = 2\n" * 5000, files.sha256(OLD_CODE))
     monkeypatch.undo()
     assert (code / "code" / "a.py").read_bytes() == OLD_CODE
     assert _listing(code) == before
@@ -170,7 +170,7 @@ def test_a_symlinked_file_keeps_its_link(tmp_path, code):
     assert sorted(os.listdir(tmp_path / "elsewhere")) == ["anora.toml"]
     (code / "code" / "b.py").write_bytes(b"old\n")
     (code / "code" / "l.py").symlink_to("b.py")                       # a link inside code/, relative
-    files.write(code, "code/l.py", "new\n")
+    files.write(code, "code/l.py", "new\n", files.sha256(b"old\n"))
     assert (code / "code" / "l.py").is_symlink() and (code / "code" / "b.py").read_bytes() == b"new\n"
 
 

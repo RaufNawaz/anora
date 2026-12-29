@@ -291,8 +291,9 @@ export default function CodeSheet(props: CodeSlots & {
     m?.dispose();
   }
 
-  /** Save a tab's text, refused by the server if the file changed on disk since it was read (unless `over`).
-   * True when nothing is left unsaved (a file not open, or not changed, counts). */
+  /** Save a tab's text, refused by the server if the file changed on disk since it was read (unless `over`: then
+   * over the version on disk now, its hash read just before). True when nothing is left unsaved (a file not open,
+   * or not changed, counts). */
   async function save(path: string, over = false): Promise<boolean> {
     const t = tabsNow.current.find((x) => x.path === path);
     const m = modelOf(path);
@@ -301,14 +302,18 @@ export default function CodeSheet(props: CodeSlots & {
     const v = m.getAlternativeVersionId();
     setError(null);
     try {
-      const r = await codeApi.write(path, m.getValue(), over ? null : t.sha256);
+      // Save over it: the hash of the file there now (null when it is gone), so only that version is replaced.
+      const base = over ? await codeApi.read(path).then((f) => f.sha256, () => null) : t.sha256;
+      const r = await codeApi.write(path, m.getValue(), base);
       patch(path, { sha256: r.sha256, saved: v });
       setConflict((c) => (c === path ? null : c));
       props.announce(`${path} saved.`);
       return true;
     } catch (e) {
-      // A change on disk is a 409, which api.ts reports only in words: compare the file's hash now with the base.
-      const now = await codeApi.read(path).then((f) => f.sha256, () => t.sha256);
+      // A change on disk is a 409, which api.ts reports only in words: compare the file's hash now with the base
+      // (null when the tree no longer lists it: deleted or renamed elsewhere, so "Save over it" writes it again).
+      const now = await codeApi.read(path).then((f) => f.sha256, () => codeApi.tree()
+        .then((x) => (x.entries.some((e) => e.path === path) ? t.sha256 : null), () => t.sha256));
       if (!alive.current) return false;
       if (now !== t.sha256) setConflict(path);
       setError(`${path} was not saved: ${message(e)}`);

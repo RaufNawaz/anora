@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from pathlib import Path, PurePosixPath
 
 from anora import project as proj
@@ -27,6 +28,7 @@ from anora.workbench import Conflict, WorkbenchError
 MADE = Path("build") / "code" / "made.json"
 SAME = 1e-12                    # relative difference under which two columns are the same variable
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,29}$")
+_MADE = threading.Lock()        # each change to made.json is one read-modify-write (a run, Add to main, a rename)
 
 
 def dataset_key(name: str) -> str:
@@ -68,11 +70,13 @@ def made(project_dir) -> dict[str, list[str]]:
     return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
 
 
-def set_made(project_dir, rel: str, names) -> None:
-    """Record the names the file rel made (or will make: add-to-main) on top of none or what it made before."""
-    m = made(project_dir)
-    m[rel] = sorted(set(names))
-    proj.write_text(Path(project_dir) / MADE, json.dumps(m, indent=1, sort_keys=True) + "\n")
+def set_made(project_dir, rel: str, names, add: bool = False) -> None:
+    """Record the names the file rel made (or will make: add-to-main, add True: with those it has) on top of none or
+    what it made before."""
+    with _MADE:
+        m = made(project_dir)
+        m[rel] = sorted(set(names) | set(m.get(rel, []) if add else []))
+        proj.write_text(Path(project_dir) / MADE, json.dumps(m, indent=1, sort_keys=True) + "\n")
 
 
 def moved(project_dir, src: str, dst: str) -> None:
@@ -83,10 +87,11 @@ def moved(project_dir, src: str, dst: str) -> None:
         if r.options.get("path") == src:
             r.options["path"], r.file = dst, PurePosixPath(dst).name
             rc.write_recipe(p, r)
-    m = made(project_dir)
-    if src in m:                        # src's made names are dst's now: a new file at src may make them again
-        m[dst] = m.pop(src)
-        proj.write_text(Path(project_dir) / MADE, json.dumps(m, indent=1, sort_keys=True) + "\n")
+    with _MADE:
+        m = made(project_dir)
+        if src in m:                    # src's made names are dst's now: a new file at src may make them again
+            m[dst] = m.pop(src)
+            proj.write_text(Path(project_dir) / MADE, json.dumps(m, indent=1, sort_keys=True) + "\n")
 
 
 def blinded_with_code(project_dir, blinded) -> set:

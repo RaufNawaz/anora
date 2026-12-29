@@ -269,7 +269,7 @@ class Session:
             sent, err = "The researcher refused this request.", True
         else:
             from anora.api import Project
-            args = view["args"] if base is None else {**view["args"], "base_sha256": base}
+            args = view["args"] if base is None else {**view["args"], "base_sha256": base or None}   # "": no file
             sent, err = tools.call(tool, Project(self.folder), args, f"ai:{cfg['provider']}/{cfg['model']}")
         view.update(granted=granted, sent=sent, error=err)
         self.results.append({"id": view["id"], "content": sent, "error": err})
