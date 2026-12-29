@@ -476,17 +476,30 @@ licences for replication; bundling boundary files whose licence forbids redistri
 4. Gi*: a unit with no neighbour is left out; spdep gives Gi* of it alone.
 5. Box and percentile map ties: mapclassify's rule (now) or GeoDa's.
 
-Known limits (28 December 2026): the Explore charts added on 2-3 December (rates, map classes, clusters' profile) are
-read in a browser by `verify_explore.cjs` (PLAN_1_0 F7) on Testland only; the full test suite was last run before them
-(CI runs the fast set; only the touched test files otherwise). CI has run green on GitHub on pull request #1 (newest
-green: head 7c23fc9, run 52324900736): the browser checks of PLAN_1_0 F4, F5, F7, F8, F14, F15 and A10 pass there on
-Chromium under SwiftShader, on the sample and, for the four that write a plan, on Testland
-(docs/findings/green_floor_2027-01.md). Still to be made: a CI run on `main` (it gets one when the pull request
-merges), the nightly (never run), the runs on WebKit (never run) and on the Pakistan copy, so those tasks stay open
-until they are.
-The workbench (11 December 2026: the Browse table, the Code view, the formula box and notes preview, the AI panel) is
-opened by `web/scripts/verify_workbench.cjs`, which passes on Chromium in GitHub CI (on Testland); not on WebKit. The
-full test suite has not been run since, and F6's runs on Rauf's machines have no results yet.
+Known limits (29 December 2026): CI has run green on GitHub on pull request #1 (newest green: head 2ae8dc4, run
+52481079768): the 32 checks of `tools/ci/browser_checks.sh` pass there on Chromium under SwiftShader, on the sample
+and, for the four that write a plan, on Testland (docs/findings/green_floor_2027-01.md); `web/scripts/views.json`
+maps every view and rail item to the check that opens it, held to the tree by `tests/unit/test_view_inventory.py`.
+The Explore charts of 2-3 December are read by `verify_explore.cjs` on Testland only. Still to be made: a CI run on
+`main` (it gets one when the pull request merges), the nightly (never run), the runs on WebKit (never run) and on
+the Pakistan copy, so PLAN_1_0 F4, F5, F7, F8, F14, F15, A10 and the 0.2-0.3 gate (every view on both engines)
+stay open until they are. The last recorded full pass of the test suite predates 2 December (CI runs the fast set;
+only the touched test files otherwise), and F6's runs on Rauf's machines (the Mac and the Windows laptop, with Stata
+and R) have no results yet.
+Data loss (the alpha gate's "no open bug that loses or rewrites project data"): fixed and tested on 29 December, a
+project's files written whole or not at all through `project.atomic` (3b09324, 2d7a6d3, 3ee3c36); `base_sha256`
+guards, 409 on a changed file, on the plan (0ea8e7d), the paper's labels (e928ba7) and the Code view's saves
+(9de353b); keeping a variable under the lock its renames and other keeps take (179a756, eb86a42). Left: the locks
+are in-process, so a writer in another process (the CLI, a second server on the folder) is not held by them; the
+Code view's delete takes no base; the atomic writes have not run on Windows or macOS, nor the conflict paths on
+WebKit.
+Not yet run on GitHub (release.yml runs on a v* tag, and none has been made): `tools/release/rebuild_check.py`, the
+wheel rebuilt from its commit compared byte for byte (docs/findings/rebuild_2026-12.md; signing and the desktop
+installers left out), and the parity receipt's largest-difference column (`tools/release/parity_receipt.py` with
+`tools/release/largest_diff.py`).
+The upload limit stays at 200 MB (`server/app.py` says why: the upload's preview reads the whole file into memory):
+a larger file is refused before it is sent, with its size and the command that adds it from disk; the desktop app
+has no `anora` command, so there the file must be made smaller.
 Not built: a variable kept from a file holding a formula-box line does not yet record the formula and its
 LaTeX in its codebook entry (spec 7 C); the inserted line would need to carry the formula, e.g. as a comment.
 On the CI project (`tools/ci/make_ci_project.py`, 26 December 2026), `verify.cjs` under SwiftShader gave 280 ok and
