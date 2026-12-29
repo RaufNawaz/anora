@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling==1.33.0"]   # its version is written into the wheel (tools/release/rebuild_check.py)
 build-backend = "hatchling.build"
 
 [project]

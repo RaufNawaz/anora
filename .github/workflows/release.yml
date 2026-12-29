@@ -4,6 +4,8 @@
 # tag (pushed, or Run workflow from the tag) attach them to a DRAFT release in this repository, never a published one
 # (Rauf's ruling of 26 December 2026; it is published by hand). A tag other than "v" + __version__ fails at once.
 # check_wheel.sh also reruns the sample's first test and verifies its exported package (A3; a changed copy must fail).
+# tools/release/rebuild_check.py builds the wheel twice more from the same commit and fails unless all three are the
+# same bytes (P6, the 1.0 gate's "rebuilt from its tag"); SOURCE_DATE_EPOCH is the commit's time for the whole job.
 name: release
 on:
   push:
@@ -17,6 +19,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Every date the build writes is the commit's (SOURCE_DATE_EPOCH, as tools/release/rebuild_check.py sets it)
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -56,6 +60,8 @@ jobs:
           cd release && sha256sum "anora-$VERSION-py3-none-any.whl" "anora-$VERSION-constraints.txt" > SHA256SUMS
           cat SHA256SUMS
           echo "wheel: $(wc -c < "anora-$VERSION-py3-none-any.whl") bytes"
+      - name: The same wheel, rebuilt twice from this commit in fresh worktrees (PLAN_1_0 P6, the 1.0 gate)
+        run: python3 tools/release/rebuild_check.py "$GITHUB_SHA" --against "release/anora-$VERSION-py3-none-any.whl"
       - name: The wheel installs and serves the sample
         run: |
           ANORA_WHEEL="$PWD/release/anora-$VERSION-py3-none-any.whl" ANORA_CONSTRAINTS="$PWD/release/anora-$VERSION-constraints.txt" \

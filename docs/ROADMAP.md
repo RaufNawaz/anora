@@ -168,6 +168,10 @@ licences for replication; bundling boundary files whose licence forbids redistri
   CHANGELOG.md heads with it); `src/anora/buildinfo.py` adds the commit and lock from the release job's `_build.py`.
   `tools/release/write_build.py` writes that gitignored `src/anora/_build.py` (HEAD's 40 hex, uv.lock's SHA-256) in
   `release.yml` and `wheel.yml` before the build; `tools/check_wheel.sh` holds the installed `anora --version` to them.
+- `tools/release/rebuild_check.py [COMMIT] [--against WHEEL]`: the wheel built twice from one commit in fresh worktrees
+  with release.yml's steps, compared by SHA-256, every zip difference listed (PLAN_1_0 P6, the 1.0 gate's "rebuilt from
+  its tag"); `release.yml` runs it against the wheel it publishes, with `SOURCE_DATE_EPOCH` the commit's time for the
+  whole job; `tests/unit/test_rebuild_check.py`; what differed: docs/findings/rebuild_2026-12.md.
 - `src/anora/server/port.py`: the server's port (`bind_port`: 127.0.0.1, the asked port or the next free one up to
   8799, listening before `serve` prints its ready line).
 - `tools/perf/ready.py <project>`: the "Server ready" budget (PLAN_1_0 G3): `anora open` on a free port, no browser,
